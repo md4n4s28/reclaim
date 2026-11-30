@@ -48,6 +48,7 @@ class ReclaimAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        initAntiCheatOverlay()
         Log.d(TAG, "ReclaimAccessibilityService connected")
     }
 
@@ -239,79 +240,231 @@ class ReclaimAccessibilityService : AccessibilityService() {
                lower.contains("search.yahoo.com")
     }
 
-    // Anti-cheat overlay state
+    // Anti-cheat overlay state (Pre-created for 0ms latency)
     private var antiCheatOverlayView: View? = null
+    private var isAntiCheatOverlayAttached = false
+    private val windowManager by lazy { getSystemService(Context.WINDOW_SERVICE) as WindowManager }
+
+    private val autoDismissAntiCheatRunnable = Runnable {
+        removeAntiCheatOverlay()
+    }
+
+    private fun initAntiCheatOverlay() {
+        if (antiCheatOverlayView != null) return
+        try {
+            antiCheatOverlayView = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundColor(Color.parseColor("#F50B0F19")) // 96% opaque dark background
+                isClickable = true
+                isFocusable = true
+                setOnTouchListener { _, _ -> true } // Block 100% of touches immediately!
+                setPadding(dpToPx(32), dpToPx(32), dpToPx(32), dpToPx(32))
+
+                val iconView = ImageView(this@ReclaimAccessibilityService).apply {
+                    setImageResource(android.R.drawable.ic_dialog_alert)
+                    setColorFilter(Color.parseColor("#EF4444"))
+                    layoutParams = LinearLayout.LayoutParams(dpToPx(72), dpToPx(72)).apply {
+                        bottomMargin = dpToPx(20)
+                    }
+                }
+                addView(iconView)
+
+                val titleView = TextView(this@ReclaimAccessibilityService).apply {
+                    text = "🛡️ Reclaim Security Lockout"
+                    setTextColor(Color.WHITE)
+                    textSize = 22f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                }
+                addView(titleView)
+
+                val subtitleView = TextView(this@ReclaimAccessibilityService).apply {
+                    text = "Access to Reclaim protection settings is locked to preserve your commitment."
+                    setTextColor(Color.parseColor("#9CA3AF"))
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dpToPx(12) }
+                }
+                addView(subtitleView)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error initializing anti-cheat overlay", e)
+        }
+    }
+
+    private fun showAntiCheatOverlayInstant() {
+        try {
+            if (isAntiCheatOverlayAttached && antiCheatOverlayView != null) return
+
+            if (antiCheatOverlayView == null) {
+                initAntiCheatOverlay()
+            }
+            val view = antiCheatOverlayView ?: return
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.CENTER
+            }
+
+            // Attach view SYNCHRONOUSLY at 0ms delay on main thread!
+            windowManager.addView(view, params)
+            isAntiCheatOverlayAttached = true
+
+            handler.removeCallbacks(autoDismissAntiCheatRunnable)
+            handler.postDelayed(autoDismissAntiCheatRunnable, 1800L)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error showing instant anti-cheat overlay", e)
+        }
+    }
+
+    private fun removeAntiCheatOverlay() {
+        try {
+            if (isAntiCheatOverlayAttached && antiCheatOverlayView != null) {
+                windowManager.removeView(antiCheatOverlayView)
+                isAntiCheatOverlayAttached = false
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error removing anti-cheat overlay", e)
+            isAntiCheatOverlayAttached = false
+        }
+    }
 
     /**
      * Prevent user from disabling Private DNS, Accessibility service, or Device Admin for Reclaim.
-     * Surgically targets ONLY Reclaim settings sub-pages (NOT the main Accessibility list or other apps).
+     * Surgically targets ONLY Reclaim settings (NOT the main Accessibility list or other apps).
      */
     private fun monitorSettingsForCheating(event: AccessibilityEvent) {
-        val rootNode = rootInActiveWindow ?: event.source
-
-        // 1. Check if an alert dialog or confirmation popup is visible trying to stop Reclaim
-        if (rootNode != null && dismissConfirmationDialogIfTargetingReclaim(rootNode)) {
-            Log.e(TAG, "🛡️ RECLAIM DEACTIVATION DIALOG DISMISSED")
+        // 1. FAST INTERCEPT: User tapped/clicked on "Reclaim" row in Settings/Accessibility list
+        if (isClickTargetingReclaim(event)) {
+            Log.e(TAG, "🛡️ RECLAIM CHEAT: Intercepted click on Reclaim in Settings list")
+            // Instantly display touch-blocking overlay FIRST (synchronous, 0ms)
+            showAntiCheatOverlayInstant()
             performGlobalAction(GLOBAL_ACTION_BACK)
             performGlobalAction(GLOBAL_ACTION_HOME)
-            showAntiCheatOverlay()
+            killSettingsProcesses()
+            reopenReclaimApp()
             return
         }
 
-        // 2. Check general cheat attempt in current window hierarchy
-        if (rootNode != null && containsReclaimCheatAttempt(rootNode, event)) {
-            Log.e(TAG, "🛡️ RECLAIM CHEAT ATTEMPT DETECTED in Settings - INSTANT RESET")
+        val rootNode = rootInActiveWindow ?: event.source ?: return
 
-            // 1. IMMEDIATELY send HOME and BACK commands (executes in <1ms)
-            performGlobalAction(GLOBAL_ACTION_HOME)
+        // 2. FAST CHECK: Confirmation dialog popup trying to disable/stop Reclaim
+        if (dismissConfirmationDialogIfTargetingReclaim(rootNode)) {
+            Log.e(TAG, "🛡️ RECLAIM CHEAT: Deactivation dialog dismissed")
+            showAntiCheatOverlayInstant()
             performGlobalAction(GLOBAL_ACTION_BACK)
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            killSettingsProcesses()
+            reopenReclaimApp()
+            return
+        }
 
-            // 2. Kill Settings background process to clear sub-page backstack in Recents
-            try {
-                val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                val pkg = event.packageName?.toString() ?: "com.android.settings"
-                am.killBackgroundProcesses(pkg)
-                am.killBackgroundProcesses("com.android.settings")
-                am.killBackgroundProcesses("com.samsung.android.settings")
-                am.killBackgroundProcesses("com.miui.securitycenter")
-                am.killBackgroundProcesses("com.coloros.securitycenter")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error killing settings process", e)
-            }
+        // 3. FAST CHECK: Sub-page / App Info / Device Admin deactivation detected
+        if (containsReclaimCheatAttempt(rootNode, event)) {
+            Log.e(TAG, "🛡️ RECLAIM CHEAT: Subpage detected - instant lockout")
+            showAntiCheatOverlayInstant()
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            killSettingsProcesses()
+            reopenReclaimApp()
+            return
+        }
+    }
 
-            // 3. Show instant touch-blocking anti-cheat overlay over Settings
-            showAntiCheatOverlay()
+    private fun isClickTargetingReclaim(event: AccessibilityEvent): Boolean {
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            event.eventType != AccessibilityEvent.TYPE_VIEW_SELECTED) {
+            return false
+        }
 
-            // 4. Re-open Reclaim
-            try {
-                val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                }
-                intent?.let { startActivity(it) }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error launching Reclaim app", e)
+        // 1. Allow clicking category/folder headers (e.g. "Downloaded apps" folder)
+        val eventTextJoined = event.text.joinToString(" ").lowercase()
+        if (eventTextJoined.contains("downloaded apps") ||
+            eventTextJoined.contains("downloaded services") ||
+            eventTextJoined.contains("installed apps") ||
+            eventTextJoined.contains("installed services") ||
+            eventTextJoined.contains("accessibility menu")
+        ) {
+            return false
+        }
+
+        // 2. Direct event text check
+        for (t in event.text) {
+            val s = t?.toString()?.lowercase() ?: ""
+            if (s == "reclaim" || s.startsWith("reclaim ") || s.contains("reclaim protection service")) {
+                return true
             }
         }
+
+        // 3. Direct event content description
+        event.contentDescription?.let {
+            val d = it.toString().lowercase()
+            if (d == "reclaim" || d.startsWith("reclaim ") || d.contains("reclaim protection service")) {
+                return true
+            }
+        }
+
+        // 4. Inspect event source node (the clicked preference row or title)
+        event.source?.let { node ->
+            // Check android:id/title directly
+            val titleNodes = node.findAccessibilityNodeInfosByViewId("android:id/title")
+            for (tn in titleNodes) {
+                val tText = tn.text?.toString()?.lowercase() ?: ""
+                if (tText.contains("reclaim")) {
+                    return true
+                }
+            }
+
+            // Direct node text
+            val directText = node.text?.toString()?.lowercase() ?: ""
+            if (directText == "reclaim" || directText.startsWith("reclaim ") || directText.contains("reclaim protection service")) {
+                return true
+            }
+
+            // Child text in preference row
+            val matches = node.findAccessibilityNodeInfosByText("Reclaim")
+            if (matches.isNotEmpty()) {
+                val nodeDesc = node.text?.toString()?.lowercase() ?: ""
+                if (!nodeDesc.contains("downloaded") && !nodeDesc.contains("installed")) {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     private fun dismissConfirmationDialogIfTargetingReclaim(rootNode: AccessibilityNodeInfo): Boolean {
         try {
-            val sb = StringBuilder()
-            collectNodeTexts(rootNode, sb)
-            val text = sb.toString().lowercase()
+            val reclaimNodes = rootNode.findAccessibilityNodeInfosByText("Reclaim")
+            if (reclaimNodes.isEmpty()) return false
 
-            val isDialog = text.contains("stop") || text.contains("turn off") || text.contains("disable") || text.contains("uninstall")
-            val targetsReclaim = text.contains("reclaim") || text.contains("com.reclaim.app")
+            val stopNodes = rootNode.findAccessibilityNodeInfosByText("Stop") +
+                            rootNode.findAccessibilityNodeInfosByText("Turn off") +
+                            rootNode.findAccessibilityNodeInfosByText("Disable")
+            val cancelNodes = rootNode.findAccessibilityNodeInfosByViewId("android:id/button2")
 
-            if (isDialog && targetsReclaim) {
-                // Try clicking Cancel button first if available
-                val cancelNodes = rootNode.findAccessibilityNodeInfosByViewId("android:id/button2")
-                if (cancelNodes.isNotEmpty()) {
-                    for (node in cancelNodes) {
-                        if (node.isClickable) {
-                            node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                            return true
-                        }
+            if (cancelNodes.isNotEmpty() || stopNodes.isNotEmpty()) {
+                // Show touch-blocking overlay instantly to block any finger tap on "Stop"
+                showAntiCheatOverlayInstant()
+
+                // Click cancel button programmatically
+                for (btn in cancelNodes) {
+                    if (btn.isClickable) {
+                        btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        break
                     }
                 }
                 return true
@@ -320,193 +473,106 @@ class ReclaimAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun containsReclaimCheatAttempt(rootNode: AccessibilityNodeInfo?, event: AccessibilityEvent?): Boolean {
-        rootNode ?: return false
+    private fun containsReclaimCheatAttempt(rootNode: AccessibilityNodeInfo, event: AccessibilityEvent): Boolean {
         try {
-            val sb = StringBuilder()
-            collectNodeTexts(rootNode, sb)
-            val windowText = sb.toString().lowercase()
-            val className = event?.className?.toString()?.lowercase() ?: ""
+            // Fast exit: if "Reclaim" is nowhere on screen, not Reclaim settings
+            val reclaimNodes = rootNode.findAccessibilityNodeInfosByText("Reclaim")
+            if (reclaimNodes.isEmpty()) return false
 
-            // 1. Check if class name directly identifies an accessibility service toggle fragment
-            if (className.contains("toggleaccessibilityservicepreferencefragment") ||
-                className.contains("accessibilityservicewarningsummary") ||
-                className.contains("installedappdetail")
-            ) {
-                if (windowText.contains("reclaim") || windowText.contains("com.reclaim.app")) {
-                    return true
-                }
+            // Check 1: Unique service description string (only on Reclaim subpage!)
+            if (rootNode.findAccessibilityNodeInfosByText("Reclaim monitors browser activity").isNotEmpty()) {
+                return true
             }
 
-            // 2. MUST specifically target Reclaim
-            val mentionsReclaim = windowText.contains("reclaim") || windowText.contains("com.reclaim.app")
-            if (!mentionsReclaim) return false
-
-            // 3. Check if we are on the MAIN Accessibility Menu list (contains other services)
-            // Note: If the detail page has a switch or says "use service" / "turn off", it is NOT the main list!
-            val hasToggleSwitch = windowText.contains("use reclaim") || 
-                                 windowText.contains("stop reclaim") || 
-                                 windowText.contains("turn off") ||
-                                 windowText.contains("reclaim shortcut")
-
-            val isMainAccessibilityList = !hasToggleSwitch && (
-                windowText.contains("talkback") ||
-                windowText.contains("select to speak") ||
-                windowText.contains("switch access") ||
-                windowText.contains("accessibility menu") ||
-                windowText.contains("installed services") ||
-                windowText.contains("downloaded apps") ||
-                windowText.contains("downloaded services") ||
-                windowText.contains("interaction controls") ||
-                windowText.contains("text-to-speech")
-            )
-
-            // DO NOT block the Main Accessibility list (allows user to manage other apps' accessibility!)
-            if (isMainAccessibilityList) {
-                return false
+            // Check 2: Toggle switch labels
+            val toggleLabels = rootNode.findAccessibilityNodeInfosByText("Use Reclaim") +
+                               rootNode.findAccessibilityNodeInfosByText("Allow Reclaim") +
+                               rootNode.findAccessibilityNodeInfosByText("Reclaim shortcut")
+            if (toggleLabels.isNotEmpty()) {
+                return true
             }
 
+            // Check 3: App Info page (Uninstall / Force Stop)
+            val uninstallNodes = rootNode.findAccessibilityNodeInfosByText("Uninstall")
+            val forceStopNodes = rootNode.findAccessibilityNodeInfosByText("Force stop")
+            if (uninstallNodes.isNotEmpty() || forceStopNodes.isNotEmpty()) {
+                return true
+            }
+
+            // Check 4: Device Admin deactivation
             val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
             val adminComponent = ComponentName(applicationContext, ReclaimDeviceAdminReceiver::class.java)
             val isAdminActive = dpm.isAdminActive(adminComponent)
 
             // Allow initial activation of device admin when NOT yet active
             val isInitialAdminActivation = !isAdminActive &&
-                (windowText.contains("activate this device admin") || windowText.contains("activate this device app")) &&
-                !windowText.contains("deactivate") && !windowText.contains("uninstall") && !windowText.contains("remove")
+                (rootNode.findAccessibilityNodeInfosByText("Activate this device admin").isNotEmpty() ||
+                 rootNode.findAccessibilityNodeInfosByText("Activate this device app").isNotEmpty())
 
             if (isInitialAdminActivation) {
                 return false
             }
 
-            // 4. Detect Reclaim's SPECIFIC Accessibility detail sub-page or Confirmation Popup:
-            val isConfirmationPopup = windowText.contains("stop reclaim") ||
-                                      windowText.contains("turn off reclaim") ||
-                                      windowText.contains("disable reclaim") ||
-                                      windowText.contains("turning off reclaim") ||
-                                      (windowText.contains("reclaim") && windowText.contains("stop") && windowText.contains("cancel"))
+            val deactivateAdmin = rootNode.findAccessibilityNodeInfosByText("Deactivate this device admin") +
+                                  rootNode.findAccessibilityNodeInfosByText("Deactivate device admin") +
+                                  rootNode.findAccessibilityNodeInfosByText("Remove device admin")
+            if (deactivateAdmin.isNotEmpty()) {
+                return true
+            }
 
-            val isAccessibilitySubPage = isConfirmationPopup ||
-                                         windowText.contains("use reclaim") ||
-                                         windowText.contains("reclaim shortcut") ||
-                                         windowText.contains("allow reclaim") ||
-                                         (windowText.contains("reclaim protection service") && (windowText.contains("use") || windowText.contains("shortcut") || windowText.contains("stop") || windowText.contains("on") || windowText.contains("off")))
+            // Check 5: Class name from event
+            val className = event.className?.toString()?.lowercase() ?: ""
+            if (className.contains("toggleaccessibilityservicepreferencefragment") ||
+                className.contains("accessibilityservicewarningsummary") ||
+                className.contains("installedappdetail")) {
+                return true
+            }
 
-            // 5. Detect Reclaim's App Info page:
-            val isAppInfoPage = windowText.contains("uninstall") ||
-                                windowText.contains("force stop") ||
-                                (windowText.contains("app info") && windowText.contains("reclaim")) ||
-                                (windowText.contains("app details") && windowText.contains("reclaim"))
+            // Check 6: Check if we are on the main Accessibility list (has other services)
+            val isMainList = rootNode.findAccessibilityNodeInfosByText("TalkBack").isNotEmpty() ||
+                             rootNode.findAccessibilityNodeInfosByText("Select to Speak").isNotEmpty() ||
+                             rootNode.findAccessibilityNodeInfosByText("Switch Access").isNotEmpty() ||
+                             rootNode.findAccessibilityNodeInfosByText("Accessibility Menu").isNotEmpty() ||
+                             rootNode.findAccessibilityNodeInfosByText("Downloaded apps").isNotEmpty() ||
+                             rootNode.findAccessibilityNodeInfosByText("Downloaded services").isNotEmpty() ||
+                             rootNode.findAccessibilityNodeInfosByText("Installed services").isNotEmpty()
 
-            // 6. Detect Device Admin deactivation page:
-            val isDeviceAdminPage = windowText.contains("deactivate this device admin") ||
-                                    windowText.contains("deactivate device admin") ||
-                                    windowText.contains("remove device admin")
-
-            // 7. Detect Search in Settings specifically for Reclaim:
-            val isSearchForReclaim = windowText.contains("search") && windowText.contains("reclaim")
-
-            return isAccessibilitySubPage || isAppInfoPage || isDeviceAdminPage || isSearchForReclaim
+            if (!isMainList) {
+                // Not the main list! If a switch widget is present, it's Reclaim's toggle sub-page!
+                val switches = rootNode.findAccessibilityNodeInfosByViewId("android:id/switch_widget") +
+                               rootNode.findAccessibilityNodeInfosByViewId("com.android.settings:id/switch_widget")
+                if (switches.isNotEmpty()) {
+                    return true
+                }
+            }
         } catch (_: Exception) {}
         return false
     }
 
-    private fun collectNodeTexts(node: AccessibilityNodeInfo?, sb: StringBuilder) {
-        node ?: return
+    private fun killSettingsProcesses() {
         try {
-            val text = node.text?.toString()
-            if (!text.isNullOrBlank()) {
-                sb.append(text).append(" ")
-            }
-            val desc = node.contentDescription?.toString()
-            if (!desc.isNullOrBlank()) {
-                sb.append(desc).append(" ")
-            }
-            for (i in 0 until node.childCount) {
-                collectNodeTexts(node.getChild(i), sb)
-            }
-        } catch (_: Exception) {}
-    }
-
-    private fun showAntiCheatOverlay() {
-        handler.post {
-            try {
-                if (antiCheatOverlayView != null) return@post
-                val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-
-                val layout = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    setBackgroundColor(Color.parseColor("#EE0B0F19"))
-                    isClickable = true
-                    isFocusable = true
-                    setPadding(dpToPx(32), dpToPx(32), dpToPx(32), dpToPx(32))
-
-                    val iconView = ImageView(this@ReclaimAccessibilityService).apply {
-                        setImageResource(android.R.drawable.ic_dialog_alert)
-                        setColorFilter(Color.parseColor("#EF4444"))
-                        layoutParams = LinearLayout.LayoutParams(dpToPx(72), dpToPx(72)).apply {
-                            bottomMargin = dpToPx(20)
-                        }
-                    }
-                    addView(iconView)
-
-                    val titleView = TextView(this@ReclaimAccessibilityService).apply {
-                        text = "🛡️ Reclaim Security Lockout"
-                        setTextColor(Color.WHITE)
-                        textSize = 22f
-                        typeface = Typeface.DEFAULT_BOLD
-                        gravity = Gravity.CENTER
-                    }
-                    addView(titleView)
-
-                    val subtitleView = TextView(this@ReclaimAccessibilityService).apply {
-                        text = "Access to Reclaim protection settings is locked to preserve your commitment."
-                        setTextColor(Color.parseColor("#9CA3AF"))
-                        textSize = 14f
-                        gravity = Gravity.CENTER
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { topMargin = dpToPx(12) }
-                    }
-                    addView(subtitleView)
-                }
-
-                val params = WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                            WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                    PixelFormat.TRANSLUCENT
-                )
-                params.gravity = Gravity.CENTER
-
-                wm.addView(layout, params)
-                antiCheatOverlayView = layout
-
-                handler.postDelayed({
-                    removeAntiCheatOverlay()
-                }, 1800L)
-            } catch (e: Exception) {
-                Log.e(TAG, "Error showing anti-cheat overlay", e)
-            }
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            am.killBackgroundProcesses("com.android.settings")
+            am.killBackgroundProcesses("com.google.android.settings")
+            am.killBackgroundProcesses("com.samsung.android.settings")
+            am.killBackgroundProcesses("com.miui.securitycenter")
+            am.killBackgroundProcesses("com.coloros.securitycenter")
+            am.killBackgroundProcesses("com.android.packageinstaller")
+            am.killBackgroundProcesses("com.google.android.packageinstaller")
+            am.killBackgroundProcesses("com.samsung.android.packageinstaller")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error killing settings processes", e)
         }
     }
 
-    private fun removeAntiCheatOverlay() {
-        handler.post {
-            try {
-                if (antiCheatOverlayView != null) {
-                    val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-                    wm.removeView(antiCheatOverlayView)
-                    antiCheatOverlayView = null
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error removing anti-cheat overlay", e)
-                antiCheatOverlayView = null
+    private fun reopenReclaimApp() {
+        try {
+            val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             }
+            intent?.let { startActivity(it) }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error launching Reclaim app", e)
         }
     }
 

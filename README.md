@@ -48,7 +48,7 @@ Everything runs 100% on-device with zero analytics, zero external telemetry, and
 
 | 05_Blocking_protection.png | 06_breathing_protocols.png | 07_Custom_app_&_web_blocker.png |
 | :---: | :---: | :---: |
-| <img src="screenshorts/05_Blocking_protection.png" width="230" alt="05_Blocking_protection" /> | <img src="screenshorts/06_breathing_protocols.png" width="230" alt="06_breathing_protocols" /> | <img src="screenshorts/07_Custom_app_%26_web_blocker.png" width="230" alt="07_Custom_app_&_web_blocker" /> |
+| <img src="screenshorts/05_Blocking_protection.png" width="230" alt="05_Blocking_protection" /> | <img src="screenshorts/06_breathing_protocols.png" width="230" alt="06_breathing_protocols" /> | <img src="screenshorts/07_Custom_app_&_web_blocker.png" width="230" alt="07_Custom_app_&_web_blocker" /> |
 
 | 08_settings_overview.png | 09_settings_about.png | 10_emergency_mode.png |
 | :---: | :---: | :---: |
