@@ -1,84 +1,109 @@
 # Contributing to Reclaim
 
-Thank you for your interest in contributing to **Reclaim**! Reclaim is a client-side digital discipline, self-restraint, and habit recovery utility built with **Flutter** and **Native Android (Kotlin)**.
+Thank you for contributing to **Reclaim - Blocker & Urge Control**. Reclaim is an open-source digital discipline and recovery project spanning an **Android app** (Flutter + Kotlin) and a **Windows Desktop Shield** (Python + PowerShell).
 
-We welcome contributions from developers, designers, writers, and security enthusiasts. Whether you are fixing bugs, improving battery efficiency, refining UI/UX animations, or expanding domain filtering rules, your help is appreciated.
+Contributions from everyone are welcome: bug reports, bypass/loophole reports, blocklist updates, UI improvements, documentation, and new features.
 
 ---
 
 ## Code of Conduct
 
-Please maintain a respectful, welcoming, supportive, and constructive environment. Remember that Reclaim is used by people striving to improve their mental health and conquer compulsive behaviors. Sensitivity, privacy protection, and ethical engineering are fundamental values of this project.
+Please keep discussions constructive, respectful, and privacy-conscious. Reclaim is built for individuals working to overcome compulsive digital habits. Always prioritize user privacy, zero telemetry, and helpful engineering.
 
 ---
 
-## How Can You Contribute?
+## Ways to Contribute
 
-1. **Reporting Bugs:**
-   - Search the GitHub Issues tab to ensure the issue hasn't been reported already.
-   - If not, open a new issue detailing:
-     - Android OS version and device model.
-     - Steps to reproduce.
-     - Expected vs actual behavior.
-     - Relevant logcat snippets (if available).
+1. **Report a Bug:**
+   - Check existing GitHub Issues first to avoid duplicates.
+   - Open an issue using the **Bug Report** template.
+   - Include platform (Android or Windows Shield), OS/device details, exact reproduction steps, expected vs. actual behavior, and relevant logs (if safe to share).
 
-2. **Feature Requests & Ideas:**
-   - Open a GitHub Discussion or Issue describing the proposed feature and why it benefits users' self-discipline journey.
+2. **Report a Bypass or Loophole:**
+   - Use the **Bypass / Loophole Report** template if you find a way to disable protection, open blocked content through an unsupported browser/app, or skip the cooldown timer.
+   - Describe the exact app, URL pattern, or redirect flow so maintainers can patch it cleanly.
 
-3. **Code Contributions:**
-   - Performance improvements in Native Android accessibility event processing.
-   - Modernizing Flutter UI and animations with smooth haptics and dark theme consistency.
-   - Strengthening anti-tamper mechanisms and app-blocking routines.
-   - Enhancing home screen widgets (`AppWidget`).
+3. **Request a Feature:**
+   - Open an issue using the **Feature Request** template explaining the problem, proposed solution, and whether it applies to Android, Windows Shield, or both.
 
-4. **Curating Domain Blocklists:**
-   - Update `assets/listofsitetoblock.md` with verified explicit domains while keeping zero false positives on educational or medical health resources.
+4. **Contribute Code or Blocklist Updates:**
+   - Android UI and state management (`lib/`)
+   - Native Android Accessibility, Device Admin, and Widget services (`android/`)
+   - Windows Desktop Shield watchdogs, cooldown guard, and scripts (`windows_shield/`)
+   - Domain blocklists (`assets/listofsitetoblock.md` and `windows_shield/domains.txt`) with zero false positives on educational, news, or medical sites.
 
 ---
 
 ## Development Setup
 
-### Prerequisites
-- [Flutter SDK](https://flutter.dev/docs/get-started/install) (`v3.0.0` or higher, tested on `3.24+`)
-- [Android Studio](https://developer.android.com/studio) with Android SDK 34+
-- Physical Android device (recommended for testing Accessibility Service and AppWidget capabilities; emulators may have restricted accessibility gestures).
+### Android App (Flutter + Kotlin)
+- **Prerequisites:** Flutter SDK (`>= 3.0.0`), Android SDK (API 34 / Android 14), and a physical Android device for testing Accessibility overlays and Device Admin.
+- **Setup:**
+  ```bash
+  git clone https://github.com/<your-username>/reclaim.git
+  cd reclaim
+  flutter pub get
+  flutter run
+  ```
 
-### Step-by-Step Setup
+### Windows Desktop Shield (Python + PowerShell)
+- **Prerequisites:** Windows 10/11, Python 3.x, and `psutil`:
+  ```powershell
+  pip install psutil
+  ```
+- **Verify syntax and unit checks:**
+  ```powershell
+  python -m py_compile windows_shield\reclaim_shield.py windows_shield\reclaim_guardian.py windows_shield\apply_hosts.py windows_shield\uninstall_guard.py
+  ```
 
-1. **Fork and Clone the Repository:**
+---
+
+## Git Branching & Pull Request Workflow
+
+1. **Fork the repository** on GitHub and clone your fork locally:
    ```bash
-   git clone https://github.com/md4n4s28/reclaim.git
+   git clone https://github.com/<your-username>/reclaim.git
    cd reclaim
+   git remote add upstream https://github.com/md4n4s28/reclaim.git
    ```
 
-2. **Install Dependencies:**
+2. **Sync with `main` before starting new work:**
    ```bash
-   flutter pub get
+   git checkout main
+   git pull upstream main
    ```
 
-3. **Run the Project on Your Test Device:**
+3. **Create a descriptive branch** using one of these prefixes:
+   - `feat/<short-name>` - new feature (for example `feat/telegram-channel-layer`)
+   - `fix/<short-name>` - bug fix or bypass patch (for example `fix/terabox-redirect-loop`)
+   - `blocklist/<short-name>` - domain/app blocklist additions
+   - `docs/<short-name>` - documentation updates
+   - `chore/<short-name>` - maintenance, cleanup, or tooling
+
    ```bash
-   flutter run
+   git checkout -b fix/your-branch-name
    ```
+
+4. **Make focused commits** with clear, conventional commit messages:
+   ```bash
+   git add <files>
+   git commit -m "fix(android): block redirect links for example app"
+   ```
+   Common scopes: `android`, `flutter`, `windows`, `blocklist`, `docs`.
+
+5. **Run verification checks before pushing:**
+   - For Flutter/Android changes: run `flutter analyze` and test on a physical Android device when touching `ReclaimAccessibilityService.kt` or `MainActivity.kt`.
+   - For Windows Shield changes: run `py_compile` on modified `.py` files and verify `install_shield.bat` / `uninstall_guard.py` behavior.
+   - Keep both `assets/listofsitetoblock.md` and `windows_shield/domains.txt` in sync when adding new blocked domains.
+
+6. **Push your branch and open a Pull Request** targeting `main`:
+   ```bash
+   git push -u origin fix/your-branch-name
+   ```
+   Fill out the Pull Request template completely and attach screenshots if UI changes were made.
 
 ---
 
-## Submitting Pull Requests
+## License
 
-1. **Create a branch** for your feature or fix:
-   ```bash
-   git checkout -b feature/your-feature-name
-   ```
-2. **Commit your changes** with clear, imperative commit messages:
-   ```bash
-   git commit -m "feat(widget): add discrete streak widget support"
-   ```
-3. **Keep UI consistent** with the dark OLED theme (`AppColors.background`, `AppColors.card`, `AppColors.primaryGlow`, `AppColors.accent`).
-4. **Push to your fork** and submit a Pull Request to `main`.
-5. Clearly describe the problem solved, testing performed, and any screenshots if UI changes were made.
-
----
-
-## Security & Disclosure
-
-If you discover a security bypass or vulnerability that allows circumventing Reclaim's protections unintentionally, please open an issue or contact the maintainer directly at [@md4n4s28](https://github.com/md4n4s28).
+By contributing to Reclaim, you agree that your contributions will be licensed under the [MIT License](LICENSE).
