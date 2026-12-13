@@ -167,7 +167,9 @@ class ReclaimAccessibilityService : AccessibilityService() {
     // Overlay state
     private var overlayView: View? = null
     private var isOverlayShowing = false
+    private var isOverlayStayInAppMode = false
     private var lastBlockedTime = 0L
+    private var lastTelegramBackTime = 0L
     private val handler = Handler(Looper.getMainLooper())
     private var currentBlockedPackage = ""
     private var blockAttemptCount = 0
@@ -213,6 +215,15 @@ class ReclaimAccessibilityService : AccessibilityService() {
             return
         }
 
+        val isTelegram = isTelegramPackage(pkg)
+
+        // 2. FAST PATH: Telegram surgical channel / bot / Mini App / redirect blocker
+        // Never closes Telegram app itself — only backs out of adult channels, bots, and private invite funnels
+        if (isTelegram) {
+            monitorTelegramForAdultAndRedirects(event, pkg)
+            return
+        }
+
         val isKnownBrowser = pkg in supportedBrowserPackages
         val isLikelyBrowserOrMedia = isKnownBrowser ||
                 pkg.contains("browser") ||
@@ -222,17 +233,22 @@ class ReclaimAccessibilityService : AccessibilityService() {
                 pkg.contains("tube") ||
                 pkg.contains("webview")
 
-        // 2. Check URL bar / node tree for blocked domains, keywords, or redirect URLs
+        // 3. Check URL bar / node tree for blocked domains, keywords, or redirect URLs
         val url = extractUrl(event, pkg) ?: ""
         if (url.isNotBlank() && isBlocked(url)) {
             triggerBlocking(pkg, "URL: $url")
             return
         }
 
-        // 3. Scan screen nodes for adult/TeraBox keywords/redirects if inside a browser, WebView, chooser, or search engine
+        // 4. Scan screen nodes for adult/TeraBox/Telegram-channel keywords/redirects if inside a browser, WebView, chooser, or search engine
         val rootNode = rootInActiveWindow ?: event.source
         if (rootNode != null) {
             val isRedirectOrChooser = isIntentChooserOrStore(pkg) || hasWebViewNode(rootNode)
+            val isTelegramWeb = isTelegramWebUrl(url)
+            if (isTelegramWeb && isTelegramWebScreenBlocked(rootNode)) {
+                triggerBlocking(pkg, "Telegram Web adult/redirect channel detected")
+                return
+            }
             if (isSearchEngineUrl(url) || isLikelyBrowserOrMedia || isRedirectOrChooser || isBlocked(url)) {
                 if (scanNodeForCriticalKeywords(rootNode, isRedirectOrChooser && !isLikelyBrowserOrMedia, pkg)) {
                     triggerBlocking(pkg, "Screen Keyword or Redirect detected")
@@ -920,27 +936,333 @@ class ReclaimAccessibilityService : AccessibilityService() {
             return true
         }
 
-        // 5. Keyword match in entire URL (check for standalone words to prevent blocking news/educational resources)
+        // 5. Telegram URL slug & redirect check (allows clean t.me & web.telegram.org, blocks adult/redirect channels)
+        if (isTelegramWebUrl(lower) || lower.startsWith("tg://")) {
+            val normalizedSlug = decodedLower.replace('_', ' ').replace('-', ' ')
+            if (isTelegramAdultText(normalizedSlug, isUrlOrQuery = true)) {
+                Log.e(TAG, "🚨 TELEGRAM ADULT/REDIRECT URL BLOCKED: $url")
+                return true
+            }
+        }
+
+        // 6. Keyword match in entire URL (check for standalone words to prevent blocking news/educational resources)
         val criticalKeywords = listOf("porn", "hentai", "sexvideo", "adultvideo", "sexcam")
         return criticalKeywords.any { kw ->
-            val regex = Regex("\\b${kw}\\b")
+            val regex = Regex("(?<![a-z0-9])${kw}(?![a-z0-9])")
             regex.containsMatchIn(lower)
         }
+    }
+
+    // ──────────────────── Telegram Surgical Channel & Redirect Layer ────────────────────
+
+    private val TELEGRAM_PACKAGES = setOf(
+        "org.telegram.messenger",
+        "org.telegram.messenger.web",
+        "org.telegram.messenger.beta",
+        "org.thunderdog.challegram",
+        "org.telegram.plus",
+        "tw.nekomimi.nekogram",
+        "nekox.messenger",
+        "org.vidogram.messenger",
+        "com.ime.android",
+        "app.nicegram",
+        "com.nicegram.app",
+        "it.owlgram.android",
+        "com.radolyn.ayugram"
+    )
+
+    private fun isTelegramPackage(pkg: String): Boolean {
+        val lower = pkg.lowercase()
+        return lower in TELEGRAM_PACKAGES ||
+                lower.contains("telegram") ||
+                lower.contains("challegram") ||
+                lower.contains("nekogram")
+    }
+
+    private fun isTelegramWebUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("t.me/") ||
+                lower.startsWith("t.me") ||
+                lower.contains("telegram.me") ||
+                lower.contains("telegram.dog") ||
+                lower.contains("web.telegram.org")
+    }
+
+    private data class TelegramScreenSnapshot(
+        val combinedText: String,
+        val editTextQuery: String,
+        val hasWebView: Boolean,
+        val hasJoinSheet: Boolean,
+        val hasChannelOrBotUi: Boolean
+    )
+
+    private fun collectTelegramSnapshot(rootNode: AccessibilityNodeInfo): TelegramScreenSnapshot {
+        val textBuilder = StringBuilder()
+        val editBuilder = StringBuilder()
+        var hasWebView = false
+        var hasJoinSheet = false
+        var hasChannelOrBotUi = false
+        var visited = 0
+        val maxNodes = 140
+
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 12 || visited >= maxNodes) return
+            visited++
+            try {
+                val cls = node.className?.toString()?.lowercase() ?: ""
+                if (cls.contains("webview") || cls.contains("customtab")) {
+                    hasWebView = true
+                }
+
+                val t = node.text?.toString()?.trim()
+                val d = node.contentDescription?.toString()?.trim()
+
+                if (!t.isNullOrEmpty()) {
+                    val tl = t.lowercase()
+                    textBuilder.append(tl).append(' ')
+
+                    if (cls.contains("edittext")) {
+                        // Ignore default empty placeholders like "Message" or "Search"
+                        if (tl != "message" && tl != "search" && tl != "broadcast" && tl != "write a message") {
+                            editBuilder.append(tl).append(' ')
+                        }
+                    }
+
+                    if (tl == "join channel" || tl == "join group" || tl == "request to join" ||
+                        tl == "apply to join" || tl == "view channel" || tl.contains("subscribe to channel")
+                    ) {
+                        hasJoinSheet = true
+                    }
+
+                    if (tl.contains("subscribers") || tl.contains("members") ||
+                        tl == "mute" || tl == "unmute" || tl == "discuss" ||
+                        tl == "start" || tl == "restart" || tl == "open app" ||
+                        tl.endsWith(" bot") || tl == "bot" || tl.contains("monthly users")
+                    ) {
+                        hasChannelOrBotUi = true
+                    }
+                }
+
+                if (!d.isNullOrEmpty()) {
+                    val dl = d.lowercase()
+                    textBuilder.append(dl).append(' ')
+                    if (dl.contains("subscribers") || dl.contains("members") ||
+                        dl.contains("join channel") || dl.contains("bot")
+                    ) {
+                        hasChannelOrBotUi = true
+                    }
+                }
+
+                for (i in 0 until node.childCount) {
+                    if (visited >= maxNodes) break
+                    walk(node.getChild(i), depth + 1)
+                }
+            } catch (_: Exception) {}
+        }
+
+        walk(rootNode, 0)
+        return TelegramScreenSnapshot(
+            combinedText = textBuilder.toString(),
+            editTextQuery = editBuilder.toString().trim(),
+            hasWebView = hasWebView,
+            hasJoinSheet = hasJoinSheet,
+            hasChannelOrBotUi = hasChannelOrBotUi
+        )
+    }
+
+    private fun monitorTelegramForAdultAndRedirects(event: AccessibilityEvent, pkg: String) {
+        val rootNode = rootInActiveWindow ?: event.source ?: return
+        val snapshot = collectTelegramSnapshot(rootNode)
+
+        // 1. Always check active Search input / Mini App URL inside Telegram
+        if (snapshot.editTextQuery.isNotEmpty() && isTelegramAdultText(snapshot.editTextQuery, isUrlOrQuery = true)) {
+            Log.e(TAG, "🚨 TELEGRAM SEARCH BLOCKED: ${snapshot.editTextQuery}")
+            triggerTelegramBlock(pkg, "Adult/redirect search inside Telegram", canBack = true)
+            return
+        }
+
+        if (snapshot.hasWebView) {
+            val webUrl = extractUrl(event, pkg) ?: ""
+            if (webUrl.isNotBlank() && isBlocked(webUrl)) {
+                Log.e(TAG, "🚨 TELEGRAM MINI-APP/WEBVIEW URL BLOCKED: $webUrl")
+                triggerTelegramBlock(pkg, "Blocked URL in Telegram WebView", canBack = true)
+                return
+            }
+        }
+
+        // 2. If user clicked a chat/channel/link row with blatant adult/redirect text, intercept before opening
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            val clickedText = (event.text?.joinToString(" ") ?: "").lowercase()
+            if (clickedText.isNotBlank() && isTelegramAdultText(clickedText, isUrlOrQuery = false)) {
+                Log.e(TAG, "🚨 TELEGRAM CLICK INTERCEPTED: $clickedText")
+                triggerTelegramBlock(pkg, "Flagged channel/link clicked", canBack = snapshot.hasChannelOrBotUi || snapshot.hasJoinSheet)
+                return
+            }
+        }
+
+        // 3. Evaluate opened channel, bot, join-preview sheet, or Mini App WebView (never blocks safe main chat list)
+        val inChannelOrOverlaySurface = snapshot.hasJoinSheet || snapshot.hasChannelOrBotUi || snapshot.hasWebView
+        if (!inChannelOrOverlaySurface) return
+
+        val screenText = snapshot.combinedText
+        if (isTelegramAdultText(screenText, isUrlOrQuery = false) ||
+            isTelegramPrivateRedirectFunnel(screenText, snapshot.hasJoinSheet)
+        ) {
+            Log.e(TAG, "🚨 TELEGRAM ADULT CHANNEL OR REDIRECT FUNNEL DETECTED in $pkg")
+            triggerTelegramBlock(pkg, "Adult channel or private redirect detected", canBack = true)
+        }
+    }
+
+    private fun isTelegramWebScreenBlocked(rootNode: AccessibilityNodeInfo): Boolean {
+        val snapshot = collectTelegramSnapshot(rootNode)
+        return isTelegramAdultText(snapshot.combinedText, isUrlOrQuery = false) ||
+                isTelegramPrivateRedirectFunnel(snapshot.combinedText, snapshot.hasJoinSheet)
+    }
+
+    private fun isTelegramAdultText(rawText: String, isUrlOrQuery: Boolean): Boolean {
+        if (rawText.isBlank()) return false
+        val normalized = rawText.lowercase().replace('_', ' ')
+
+        // Unambiguous adult / brand / TeraBox cloud-funnel tokens
+        val directSubstrings = listOf(
+            "pornhub", "xvideos", "xnxx", "xhamster", "brazzers", "bangbros",
+            "redtube", "youporn", "spankbang", "onlyfans", "chaturbate",
+            "stripchat", "livejasmin", "nhentai", "rule34", "e-hentai",
+            "hanime", "hentaihaven", "camgirl", "sexcam", "sex video",
+            "porn video", "adult video", "adult content", "adult channel",
+            "adult group", "adults only", "strictly 18+", "18+ only",
+            "18+ channel", "18+ group", "18+ content", "18+ videos",
+            "18+ link", "nsfw content", "leaked video", "leaked mms",
+            "viral mms", "desi bhabhi", "bhabhi sex", "aunty sex",
+            "indian sex", "desi porn", "desi sex", "paid fun",
+            "vc service", "video call sex", "onlyfans leak",
+            "terabox", "1024tera", "1024terabox", "nephobox", "mirrobox",
+            "momerybox", "freeterabox", "4funbox", "tibibox",
+            "terashare", "terafileshare", "teraboxlink", "teraboxurl",
+            "teraboxshare", "teradl", "dubox", "🔞"
+        )
+        if (directSubstrings.any { normalized.contains(it) }) {
+            return true
+        }
+
+        // Strict token boundary checks (avoids matching inside benign words like "unisex" or "essex")
+        val boundaryWords = listOf(
+            "porn", "porno", "pornography", "xxx", "nsfw", "hentai",
+            "nude", "nudes", "naked", "boobs", "tits", "milf",
+            "incest", "jav", "fap", "erotic", "erotica", "escort",
+            "mms", "sex", "18plus"
+        )
+        if (boundaryWords.any { kw ->
+                Regex("(?<![a-z0-9])${kw}(?![a-z0-9])").containsMatchIn(normalized)
+            }) {
+            return true
+        }
+
+        // In URLs/searches, catch adult slug patterns like t.me/vip_leaks, t.me/backup_18, etc.
+        if (isUrlOrQuery) {
+            val urlFunnelTokens = listOf("leaks", "18+", "viral video", "backup channel", "desi hot")
+            if (urlFunnelTokens.any { normalized.contains(it) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun isTelegramPrivateRedirectFunnel(rawText: String, hasJoinSheet: Boolean): Boolean {
+        if (rawText.isBlank()) return false
+        val normalized = rawText.lowercase().replace('_', ' ')
+
+        val privateInviteTokens = listOf(
+            "t.me/+", "t.me/joinchat", "telegram.me/+", "telegram.me/joinchat", "tg://join"
+        )
+        val hasPrivateLink = privateInviteTokens.any { normalized.contains(it) }
+
+        // Count how many private invite links appear on screen (chain hub detection)
+        var inviteCount = 0
+        for (token in privateInviteTokens) {
+            var idx = normalized.indexOf(token)
+            while (idx >= 0) {
+                inviteCount++
+                idx = normalized.indexOf(token, idx + token.length)
+                if (inviteCount >= 2) break
+            }
+            if (inviteCount >= 2) break
+        }
+        if (inviteCount >= 2) {
+            return true
+        }
+
+        // Require either a private invite link on screen OR a Join Channel/Group preview sheet
+        if (!hasPrivateLink && !hasJoinSheet) {
+            return false
+        }
+
+        val funnelCues = listOf(
+            "backup", "vip", "leak", "leaks", "viral", "uncensored",
+            "exclusive", "full video", "watch full", "before delete",
+            "expire", "expiring", "join fast", "must join", "join all",
+            "unlock", "channel 1", "channel 2", "main channel",
+            "private channel", "secret channel", "18+", "hot", "bold",
+            "web series", "webseries", "ullu", "altbalaji", "desi",
+            "bhabhi", "aunty", "paid", "mega", "after dark",
+            "naughty", "spicy", "drops", "direct video", "direct link",
+            "all links"
+        )
+
+        return funnelCues.any { cue ->
+            if (cue.length <= 4 && cue.all { it.isLetterOrDigit() }) {
+                Regex("(?<![a-z0-9])${Regex.escape(cue)}(?![a-z0-9])").containsMatchIn(normalized)
+            } else {
+                normalized.contains(cue)
+            }
+        }
+    }
+
+    private fun triggerTelegramBlock(pkg: String, reason: String, canBack: Boolean) {
+        val now = System.currentTimeMillis()
+        currentBlockedPackage = pkg
+
+        // Allow faster back unwinding (250ms) so nested channel/preview chains exit to safe chat list
+        if (canBack && now - lastTelegramBackTime >= 250L) {
+            lastTelegramBackTime = now
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+
+        if (now - lastBlockedTime < 800L && isOverlayShowing) return
+        lastBlockedTime = now
+
+        Log.e(TAG, "🛡️ TELEGRAM LAYER BLOCKED ($pkg): $reason")
+        showBlockingOverlay(
+            stayInAppMode = true,
+            titleText = "Channel Blocked by Reclaim",
+            messageText = "Adult content or private redirect channel blocked. Your safe chats remain open."
+        )
     }
 
     /**
      * Show a full-screen blocking overlay using TYPE_ACCESSIBILITY_OVERLAY.
      * We make it FOCUSABLE so buttons can receive click events.
      */
-    private fun showBlockingOverlay() {
+    private fun showBlockingOverlay(
+        stayInAppMode: Boolean = false,
+        titleText: String = "Blocked by Reclaim",
+        messageText: String = "Blocked by Reclaim. Focus on what matters."
+    ) {
         handler.post {
             try {
                 val wm = getSystemService(WINDOW_SERVICE) as WindowManager
                 
-                // If overlay is already showing, don't add another one
-                if (isOverlayShowing) return@post
+                // If overlay is already showing with the same mode, don't duplicate
+                if (isOverlayShowing && isOverlayStayInAppMode == stayInAppMode) return@post
+                if (isOverlayShowing && overlayView != null) {
+                    try {
+                        wm.removeView(overlayView)
+                    } catch (_: Exception) {}
+                    overlayView = null
+                    isOverlayShowing = false
+                }
 
-                val layout = createOverlayLayout()
+                val layout = createOverlayLayout(stayInAppMode, titleText, messageText)
 
                 // IMPORTANT: Removed FLAG_NOT_FOCUSABLE to allow button interactions
                 val params = WindowManager.LayoutParams(
@@ -956,7 +1278,8 @@ class ReclaimAccessibilityService : AccessibilityService() {
                 wm.addView(layout, params)
                 overlayView = layout
                 isOverlayShowing = true
-                Log.d(TAG, "✅ Blocking overlay shown")
+                isOverlayStayInAppMode = stayInAppMode
+                Log.d(TAG, "✅ Blocking overlay shown (stayInApp=$stayInAppMode)")
             } catch (e: Exception) {
                 Log.e(TAG, "Error showing overlay", e)
             }
@@ -1000,7 +1323,11 @@ class ReclaimAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun createOverlayLayout(): View {
+    private fun createOverlayLayout(
+        stayInAppMode: Boolean = false,
+        titleText: String = "Blocked by Reclaim",
+        messageText: String = "Blocked by Reclaim. Focus on what matters."
+    ): View {
         val dp = { value: Int ->
             TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics
@@ -1030,9 +1357,9 @@ class ReclaimAccessibilityService : AccessibilityService() {
 
         // Title
         val titleView = TextView(this).apply {
-            text = "Blocked by Reclaim"
+            text = titleText
             setTextColor(Color.WHITE)
-            textSize = 28f
+            textSize = 26f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -1044,9 +1371,9 @@ class ReclaimAccessibilityService : AccessibilityService() {
 
         // Message
         val messageView = TextView(this).apply {
-            text = "Blocked by Reclaim. Focus on what matters."
+            text = messageText
             setTextColor(Color.parseColor("#CCCCCC"))
-            textSize = 18f
+            textSize = 17f
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1055,9 +1382,9 @@ class ReclaimAccessibilityService : AccessibilityService() {
         }
         layout.addView(messageView)
 
-        // "Return Home" button (Primary)
-        val returnHomeButton = Button(this).apply {
-            text = "🏠 Go to Home Screen"
+        // Primary Action Button ("Return to Telegram" when stayInAppMode, else "Go to Home Screen")
+        val primaryButton = Button(this).apply {
+            text = if (stayInAppMode) "← Return to Safe Chats" else "🏠 Go to Home Screen"
             setTextColor(Color.WHITE)
             textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
@@ -1073,10 +1400,12 @@ class ReclaimAccessibilityService : AccessibilityService() {
             ).apply { bottomMargin = dp(16) }
             setOnClickListener {
                 removeOverlay()
-                performGlobalAction(GLOBAL_ACTION_HOME)
+                if (!stayInAppMode) {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
             }
         }
-        layout.addView(returnHomeButton)
+        layout.addView(primaryButton)
 
         // "Open Reclaim" button
         val openAppButton = Button(this).apply {

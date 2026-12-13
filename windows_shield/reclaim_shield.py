@@ -14,6 +14,7 @@ from typing import Set
 # Win32 Constants
 WM_CLOSE = 0x0010
 VK_CONTROL = 0x11
+VK_ESCAPE = 0x1B
 VK_W = 0x57
 KEYEVENTF_KEYUP = 0x0002
 
@@ -103,14 +104,65 @@ TARGET_BROWSERS: Set[str] = {
     'browser.exe'
 }
 
+# Telegram desktop clients (monitored per-channel without killing the app)
+TARGET_TELEGRAM_APPS: Set[str] = {
+    'telegram.exe',
+    'unigram.exe',
+    'kotatogram.exe',
+    'ayugram.exe',
+    '64gram.exe'
+}
+
+TELEGRAM_CHANNEL_PATTERNS = [
+    r'(?<![a-z0-9])(porn|porno|pornography|xxx|nsfw|hentai|nude|nudes|naked|boobs|tits|milf|incest|jav|fap|erotic|erotica|escort|mms|sex|18plus)(?![a-z0-9])',
+    r'18\+',
+    r'🔞',
+    r't\.me/\+',
+    r't\.me/joinchat',
+    r'telegram\.me/\+',
+    r'\b(leaks?|viral\s+mms|desi\s+bhabhi|bhabhi\s+sex|aunty\s+sex|adults?\s+only|paid\s+fun|vc\s+service)\b',
+    r'\b(backup\s+channel|private\s+channel|vip\s+channel|secret\s+channel|main\s+hub|must\s+join)\b',
+]
+
+COMPILED_TELEGRAM_PATTERNS = [re.compile(p, re.IGNORECASE) for p in TELEGRAM_CHANNEL_PATTERNS]
+_last_telegram_escape = {}
+
 def is_text_blocked(text: str) -> bool:
     if not text:
         return False
-    lower = text.lower()
+    lower = text.lower().replace('_', ' ')
     for pattern in COMPILED_PATTERNS:
         if pattern.search(lower):
             return True
     return False
+
+def is_telegram_title_blocked(title: str) -> bool:
+    if not title:
+        return False
+    normalized = title.strip().lower().replace('_', ' ')
+    # Never block the bare Telegram app/home title
+    if normalized in ('telegram', 'telegram desktop', 'telegram web', 'unigram'):
+        return False
+    if is_text_blocked(normalized):
+        return True
+    for pattern in COMPILED_TELEGRAM_PATTERNS:
+        if pattern.search(normalized):
+            return True
+    return False
+
+def exit_telegram_channel(hwnd: int):
+    """Exits an open adult/redirect channel inside Telegram Desktop using Esc without closing Telegram."""
+    now = time.time()
+    if now - _last_telegram_escape.get(hwnd, 0.0) < 0.35:
+        return
+    _last_telegram_escape[hwnd] = now
+    try:
+        user32.SetForegroundWindow(hwnd)
+        user32.keybd_event(VK_ESCAPE, 0, 0, 0)
+        time.sleep(0.05)
+        user32.keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0)
+    except Exception:
+        pass
 
 def close_tab_or_window(hwnd: int):
     """Closes the detected offending tab using Ctrl+W and WM_CLOSE."""
@@ -176,8 +228,13 @@ def inspect_windows():
                     exe_name = os.path.basename(exe_buf.value).lower()
                     if any(token in exe_name for token in BLOCKED_APP_EXE_TOKENS):
                         terminate_blocked_app(hwnd, pid.value)
+                    elif exe_name in TARGET_TELEGRAM_APPS:
+                        if is_telegram_title_blocked(title):
+                            exit_telegram_channel(hwnd)
                     elif exe_name in TARGET_BROWSERS:
-                        if is_text_blocked(title):
+                        lower_title = title.lower()
+                        is_tg_web = 'telegram' in lower_title or 't.me' in lower_title
+                        if is_text_blocked(title) or (is_tg_web and is_telegram_title_blocked(title)):
                             close_tab_or_window(hwnd)
             finally:
                 kernel32.CloseHandle(h_process)
