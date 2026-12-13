@@ -24,17 +24,25 @@ set "INSTALL_DIR=C:\ProgramData\ReclaimShield"
 echo [*] Creating protected installation directory: %INSTALL_DIR%
 if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
 
-echo [*] Copying core shield and guardian scripts...
+echo [*] Stopping any older running Shield / Guardian instances...
+powershell -Command "Get-CimInstance Win32_Process -Filter \"Name = 'python.exe' OR Name = 'pythonw.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*reclaim_guardian*' -or $_.CommandLine -like '*reclaim_shield*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
+
+echo [*] Copying core shield, guardian, and uninstall cooldown guard...
+attrib -r -h "%INSTALL_DIR%\*" >nul 2>&1
 copy /Y "%~dp0reclaim_shield.py" "%INSTALL_DIR%\" >nul
 copy /Y "%~dp0reclaim_guardian.py" "%INSTALL_DIR%\" >nul
 copy /Y "%~dp0apply_hosts.py" "%INSTALL_DIR%\" >nul
+copy /Y "%~dp0uninstall_guard.py" "%INSTALL_DIR%\" >nul
 copy /Y "%~dp0domains.txt" "%INSTALL_DIR%\" >nul
 copy /Y "%~dp0enforce_dns.ps1" "%INSTALL_DIR%\" >nul
+attrib +r +h "%INSTALL_DIR%\*.py" >nul 2>&1
+attrib +r +h "%INSTALL_DIR%\domains.txt" >nul 2>&1
+attrib +r +h "%INSTALL_DIR%\enforce_dns.ps1" >nul 2>&1
 
 echo [+] Core files installed.
 echo.
 
-echo [*] Applying system-level hosts blocklist (11,800+ explicit domains)...
+echo [*] Applying system-level hosts blocklist (11,900+ explicit and TeraBox domains)...
 python "%INSTALL_DIR%\apply_hosts.py"
 echo.
 
@@ -57,9 +65,6 @@ echo [+] Boot and Logon scheduled tasks created successfully.
 echo.
 
 echo [*] Starting Reclaim Shield & Anti-Kill Guardian now...
-:: Stop any existing instances
-taskkill /F /FI "WINDOWTITLE eq Reclaim*" >nul 2>&1
-
 start "" pythonw "%INSTALL_DIR%\reclaim_shield.py"
 start "" pythonw "%INSTALL_DIR%\reclaim_guardian.py"
 
@@ -68,11 +73,15 @@ echo ======================================================================
 echo    INSTALLATION COMPLETE - RECLAIM DESKTOP SHIELD IS ACTIVE!
 echo ======================================================================
 echo  1. Real-Time Watchdog: Actively monitors Chrome, Edge, Brave,
-echo     Firefox, Opera, etc. and closes adult tabs and searches immediately.
-echo  2. System-Level Block: 11,800+ adult domains blocked via hosts file.
-echo  3. Family DNS: Enforces CleanBrowsing Family SafeSearch filter.
-echo  4. Auto-Run on Boot: Registered in Windows Task Scheduler.
-echo  5. Anti-Kill Guardian: Self-healing mutual watchdog respawns automatically.
+echo     Firefox, Opera, WebViews, etc. and closes explicit/TeraBox tabs.
+echo  2. TeraBox Blocker: Blocks TeraBox desktop apps, domains, mirrors,
+echo     and redirection links across browsers and background processes.
+echo  3. Telegram Layer: Exits adult channels, bots, and private invite
+echo     redirect funnels in Telegram Desktop & Web without blocking chats.
+echo  4. System-Level Block: 11,900+ explicit/TeraBox domains via hosts.
+echo  5. Family DNS: Enforces CleanBrowsing Family SafeSearch filter.
+echo  6. Auto-Run & Anti-Kill: Task Scheduler boot/logon + watchdog.
+echo  7. Uninstall Cooldown: 3-day international UTC clock lock enforced.
 echo ======================================================================
 echo.
 pause

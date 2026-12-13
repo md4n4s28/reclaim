@@ -66,6 +66,25 @@ BLOCKED_PATTERNS = [
     r'\bclips4sale\b',
     r'\bsexcam\b',
     r'\bcamgirl\b',
+    r'\bbeeg\b',
+    r'\bthumbzilla\b',
+    r'\btnaflix\b',
+    r'\bxhvid\b',
+    r'\bxhcdn\b',
+    r'\bmilf\b',
+    r'\bincest\b',
+    r'\berotica\b',
+    r'\bliterotica\b',
+    r'\bdoujinshi\b',
+    r'\bcreampie\b',
+    r'\bgangbang\b',
+    r'\bnaked\s+girl\b',
+    r'\bnude\s+(video|photo|pic)\b',
+    r'\bindian\s+sex\b',
+    r'\bdesi\s+(porn|sex)\b',
+    r'\bjapanese\s+porn\b',
+    r'\bplayboy\b',
+    r'\bpenthouse\b',
     r'terabox',
     r'1024tera',
     r'nephobox',
@@ -74,11 +93,12 @@ BLOCKED_PATTERNS = [
     r'freeterabox',
     r'4funbox',
     r'tibibox',
-    r'terasharelink',
+    r'terashare',
     r'terafileshare',
     r'teraboxlink',
     r'teraboxurl',
     r'teraboxshare',
+    r'teradl',
     r'\bdubox\b',
     r'gibbig\.com'
 ]
@@ -86,7 +106,7 @@ BLOCKED_PATTERNS = [
 COMPILED_PATTERNS = [re.compile(p, re.IGNORECASE) for p in BLOCKED_PATTERNS]
 
 # Blocked desktop application executable substrings
-BLOCKED_APP_EXE_TOKENS = ('terabox', 'dubox')
+BLOCKED_APP_EXE_TOKENS = ('terabox', 'dubox', 'nephobox')
 
 # Supported web browser processes
 TARGET_BROWSERS: Set[str] = {
@@ -120,8 +140,12 @@ TELEGRAM_CHANNEL_PATTERNS = [
     r't\.me/\+',
     r't\.me/joinchat',
     r'telegram\.me/\+',
-    r'\b(leaks?|viral\s+mms|desi\s+bhabhi|bhabhi\s+sex|aunty\s+sex|adults?\s+only|paid\s+fun|vc\s+service)\b',
-    r'\b(backup\s+channel|private\s+channel|vip\s+channel|secret\s+channel|main\s+hub|must\s+join)\b',
+    r'telegram\.me/joinchat',
+    r'tg://join',
+    r'\b(leaks?|viral\s+mms|viral\s+video|desi\s+bhabhi|bhabhi\s+sex|aunty\s+sex|adults?\s+only|paid\s+fun|vc\s+service)\b',
+    r'\b(backup\s+channel|private\s+channel|vip\s+channel|secret\s+channel|main\s+hub|must\s+join|join\s+all|join\s+fast|before\s+delete)\b',
+    r'\b(full\s+video|watch\s+full|uncensored|after\s+dark|web\s+series|ullu|altbalaji|direct\s+video|direct\s+link)\b',
+    r'\bchannel\s*[12]\b',
 ]
 
 COMPILED_TELEGRAM_PATTERNS = [re.compile(p, re.IGNORECASE) for p in TELEGRAM_CHANNEL_PATTERNS]
@@ -231,7 +255,7 @@ def inspect_windows():
                     elif exe_name in TARGET_TELEGRAM_APPS:
                         if is_telegram_title_blocked(title):
                             exit_telegram_channel(hwnd)
-                    elif exe_name in TARGET_BROWSERS:
+                    elif exe_name in TARGET_BROWSERS or exe_name == 'msedgewebview2.exe':
                         lower_title = title.lower()
                         is_tg_web = 'telegram' in lower_title or 't.me' in lower_title
                         if is_text_blocked(title) or (is_tg_web and is_telegram_title_blocked(title)):
@@ -242,6 +266,20 @@ def inspect_windows():
         return True
 
     user32.EnumWindows(EnumWindowsProc(callback), 0)
+
+def kill_blocked_background_processes():
+    """Terminates headless/tray instances or installers of blocked apps (e.g. TeraBox)."""
+    try:
+        import psutil
+        for p in psutil.process_iter(['pid', 'name']):
+            try:
+                pname = (p.info.get('name') or '').lower()
+                if any(token in pname for token in BLOCKED_APP_EXE_TOKENS):
+                    p.kill()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+    except Exception:
+        pass
 
 def ensure_guardian_alive():
     """Mutual watchdog check: ensure reclaim_guardian.py is running."""
@@ -271,15 +309,17 @@ def ensure_guardian_alive():
         pass
 
 def main():
-    guardian_check_counter = 0
+    loop_counter = 0
     while True:
         try:
             inspect_windows()
-            
-            # Check mutual guardian heartbeat every 3 seconds
-            guardian_check_counter += 1
-            if guardian_check_counter >= 15:
-                guardian_check_counter = 0
+
+            # Sweep background/tray blocked processes every ~1s and guardian heartbeat every ~3s
+            loop_counter += 1
+            if loop_counter % 5 == 0:
+                kill_blocked_background_processes()
+            if loop_counter >= 15:
+                loop_counter = 0
                 ensure_guardian_alive()
         except Exception:
             pass

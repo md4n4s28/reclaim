@@ -38,11 +38,87 @@ def resurrect_shield():
             except Exception:
                 pass
 
+HOSTS_PATH = r"C:\Windows\System32\drivers\etc\hosts"
+HOSTS_MARKER = "# === BEGIN RECLAIM SHIELD BLOCKLIST ==="
+
+
+def ensure_hosts_integrity():
+    """Re-applies hosts blocklist if manually cleared outside the 72h uninstall flow."""
+    try:
+        if os.path.exists(HOSTS_PATH):
+            with open(HOSTS_PATH, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+            if HOSTS_MARKER not in content:
+                script_dir = os.path.dirname(os.path.abspath(__file__))
+                apply_script = os.path.join(script_dir, "apply_hosts.py")
+                if os.path.exists(apply_script):
+                    subprocess.run(
+                        ["python", apply_script],
+                        creationflags=CREATE_NO_WINDOW,
+                        capture_output=True,
+                        check=False,
+                    )
+    except Exception:
+        pass
+
+
+def ensure_scheduled_tasks():
+    """Re-registers boot/logon tasks if manually removed without completing cooldown."""
+    try:
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        guardian_path = os.path.join(script_dir, "reclaim_guardian.py")
+        shield_path = os.path.join(script_dir, "reclaim_shield.py")
+
+        boot_chk = subprocess.run(
+            ["schtasks", "/query", "/tn", "ReclaimShield_Boot"],
+            creationflags=CREATE_NO_WINDOW,
+            capture_output=True,
+            check=False,
+        )
+        if boot_chk.returncode != 0 and os.path.exists(guardian_path):
+            subprocess.run(
+                [
+                    "schtasks", "/create", "/tn", "ReclaimShield_Boot",
+                    "/tr", f'pythonw.exe "{guardian_path}"',
+                    "/sc", "ONSTART", "/ru", "SYSTEM", "/rl", "HIGHEST", "/f",
+                ],
+                creationflags=CREATE_NO_WINDOW,
+                capture_output=True,
+                check=False,
+            )
+
+        logon_chk = subprocess.run(
+            ["schtasks", "/query", "/tn", "ReclaimShield_Logon"],
+            creationflags=CREATE_NO_WINDOW,
+            capture_output=True,
+            check=False,
+        )
+        if logon_chk.returncode != 0 and os.path.exists(shield_path):
+            subprocess.run(
+                [
+                    "schtasks", "/create", "/tn", "ReclaimShield_Logon",
+                    "/tr", f'pythonw.exe "{shield_path}"',
+                    "/sc", "ONLOGON", "/rl", "HIGHEST", "/f",
+                ],
+                creationflags=CREATE_NO_WINDOW,
+                capture_output=True,
+                check=False,
+            )
+    except Exception:
+        pass
+
+
 def main():
+    tick = 0
     while True:
         try:
             if not is_shield_running():
                 resurrect_shield()
+            tick += 1
+            if tick >= 30:
+                tick = 0
+                ensure_hosts_integrity()
+                ensure_scheduled_tasks()
         except Exception:
             pass
         time.sleep(0.5)
