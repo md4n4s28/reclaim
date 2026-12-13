@@ -252,9 +252,10 @@ class _AppBlockerTabState extends State<_AppBlockerTab> {
                             final app = _filteredApps[index];
                             final pkg = app["packageName"] ?? "";
                             final name = app["appName"] ?? "";
-                            final isBlocked = provider.blockedPackages.contains(pkg);
+                            final isPermanent = provider.isPermanentBlockedPackage(pkg);
+                            final isBlocked = provider.isPackageBlocked(pkg);
                             final timedBlock = provider.getTimedBlock(pkg);
-                            final isTimed = timedBlock != null;
+                            final isTimed = timedBlock != null && !isPermanent;
 
                             Color accentColor = AppColors.textMuted;
                             if (isTimed) {
@@ -310,7 +311,7 @@ class _AppBlockerTabState extends State<_AppBlockerTab> {
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (isBlocked)
+                                    if (isBlocked && !isPermanent)
                                       GestureDetector(
                                         onTap: () => _showBlockModeDialog(context, pkg, name, provider),
                                         child: Container(
@@ -327,6 +328,16 @@ class _AppBlockerTabState extends State<_AppBlockerTab> {
                                       value: isBlocked,
                                       onChanged: (val) {
                                         HapticFeedback.lightImpact();
+                                        if (isPermanent && !val) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(
+                                              content: Text('TeraBox is permanently locked by Reclaim Adult Filter.'),
+                                              backgroundColor: AppColors.danger,
+                                              behavior: SnackBarBehavior.floating,
+                                            ),
+                                          );
+                                          return;
+                                        }
                                         if (val) {
                                           _showBlockModeDialog(context, pkg, name, provider);
                                         } else {

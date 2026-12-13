@@ -64,10 +64,28 @@ BLOCKED_PATTERNS = [
     r'\bsxyprn\b',
     r'\bclips4sale\b',
     r'\bsexcam\b',
-    r'\bcamgirl\b'
+    r'\bcamgirl\b',
+    r'terabox',
+    r'1024tera',
+    r'nephobox',
+    r'mirrobox',
+    r'momerybox',
+    r'freeterabox',
+    r'4funbox',
+    r'tibibox',
+    r'terasharelink',
+    r'terafileshare',
+    r'teraboxlink',
+    r'teraboxurl',
+    r'teraboxshare',
+    r'\bdubox\b',
+    r'gibbig\.com'
 ]
 
 COMPILED_PATTERNS = [re.compile(p, re.IGNORECASE) for p in BLOCKED_PATTERNS]
+
+# Blocked desktop application executable substrings
+BLOCKED_APP_EXE_TOKENS = ('terabox', 'dubox')
 
 # Supported web browser processes
 TARGET_BROWSERS: Set[str] = {
@@ -113,6 +131,22 @@ def close_tab_or_window(hwnd: int):
     except Exception:
         pass
 
+def terminate_blocked_app(hwnd: int, pid_val: int):
+    """Closes window and terminates blocked desktop application process."""
+    try:
+        user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+    except Exception:
+        pass
+    try:
+        h_term = kernel32.OpenProcess(0x0001, False, pid_val)  # PROCESS_TERMINATE
+        if h_term:
+            try:
+                kernel32.TerminateProcess(h_term, 1)
+            finally:
+                kernel32.CloseHandle(h_term)
+    except Exception:
+        pass
+
 def inspect_windows():
     EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_int, ctypes.c_int)
     
@@ -140,7 +174,9 @@ def inspect_windows():
             try:
                 if kernel32.QueryFullProcessImageNameW(h_process, 0, exe_buf, ctypes.byref(size)):
                     exe_name = os.path.basename(exe_buf.value).lower()
-                    if exe_name in TARGET_BROWSERS:
+                    if any(token in exe_name for token in BLOCKED_APP_EXE_TOKENS):
+                        terminate_blocked_app(hwnd, pid.value)
+                    elif exe_name in TARGET_BROWSERS:
                         if is_text_blocked(title):
                             close_tab_or_window(hwnd)
             finally:

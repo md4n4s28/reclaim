@@ -55,13 +55,16 @@ class _AppBlockerScreenState extends State<AppBlockerScreen> {
         if (!matchesSearch) return false;
 
         if (_activeFilter == 'blocked') {
-          return provider.blockedPackages.contains(pkg);
+          return provider.isPackageBlocked(pkg);
         } else if (_activeFilter == 'browsers') {
           return pkg.contains('chrome') ||
               pkg.contains('browser') ||
               pkg.contains('tube') ||
               pkg.contains('snaptube') ||
               pkg.contains('vidmate') ||
+              pkg.contains('terabox') ||
+              pkg.contains('dubox') ||
+              pkg.contains('nephobox') ||
               pkg.contains('opera') ||
               pkg.contains('firefox') ||
               pkg.contains('edge') ||
@@ -221,7 +224,8 @@ class _AppBlockerScreenState extends State<AppBlockerScreen> {
                               final app = _filteredApps[index];
                               final pkg = app["packageName"] ?? "";
                               final name = app["appName"] ?? "Unknown App";
-                              final isBlocked = provider.blockedPackages.contains(pkg);
+                              final isPermanent = provider.isPermanentBlockedPackage(pkg);
+                              final isBlocked = provider.isPackageBlocked(pkg);
                               final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
 
                               return Container(
@@ -298,6 +302,16 @@ class _AppBlockerScreenState extends State<AppBlockerScreen> {
                                       inactiveTrackColor: AppColors.surface,
                                       onChanged: (val) {
                                         HapticFeedback.lightImpact();
+                                        if (isPermanent && !val) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            const SnackBar(
+                                              content: Text('TeraBox is permanently locked by Reclaim Adult Filter.'),
+                                              backgroundColor: AppColors.danger,
+                                              behavior: SnackBarBehavior.floating,
+                                            ),
+                                          );
+                                          return;
+                                        }
                                         if (val) {
                                           provider.addBlockedPackage(pkg);
                                         } else {

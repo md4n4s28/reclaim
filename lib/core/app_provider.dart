@@ -242,8 +242,16 @@ class AppProvider extends ChangeNotifier {
     _blockedSites = [..._blockedSites, ...savedSites];
     _blockedSites = _blockedSites.toSet().toList(); // Remove duplicates
 
-    // Load blocked packages
-    _blockedPackages = prefs.getStringList('blocked_packages') ?? [];
+    // Load blocked packages (always include permanent built-in blocks like TeraBox)
+    _blockedPackages = (prefs.getStringList('blocked_packages') ?? [])
+        .map((e) => e.toLowerCase().trim())
+        .toSet()
+        .toList();
+    for (final pkg in permanentBlockedPackages) {
+      if (!_blockedPackages.contains(pkg)) {
+        _blockedPackages.add(pkg);
+      }
+    }
     await ProtectionService.syncBlockedPackages(_blockedPackages);
     
     // Load DNS list
@@ -593,6 +601,40 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const List<String> permanentBlockedPackages = [
+    'com.dubox.drive',
+    'com.dubox.drive.lite',
+    'com.terabox.drive',
+    'com.terabox.app',
+    'com.terabox.lite',
+    'com.terabox.downloader',
+    'com.nephobox.drive',
+    'com.mirrobox.drive',
+    'com.momerybox.drive',
+    'com.freeterabox.drive',
+    'com.flextech.terabox',
+  ];
+
+  static const List<String> _permanentBlockedPackageTokens = [
+    'dubox',
+    'terabox',
+    'nephobox',
+    'mirrobox',
+    'momerybox',
+    'freeterabox',
+  ];
+
+  bool isPermanentBlockedPackage(String packageName) {
+    final lower = packageName.trim().toLowerCase();
+    if (permanentBlockedPackages.contains(lower)) return true;
+    return _permanentBlockedPackageTokens.any((token) => lower.contains(token));
+  }
+
+  bool isPackageBlocked(String packageName) {
+    final lower = packageName.trim().toLowerCase();
+    return _blockedPackages.contains(lower) || isPermanentBlockedPackage(lower);
+  }
+
   Future<void> addBlockedPackage(String packageName) async {
     final pkg = packageName.trim().toLowerCase();
     if (pkg.isNotEmpty && !_blockedPackages.contains(pkg)) {
@@ -605,6 +647,7 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> removeBlockedPackage(String packageName) async {
     final pkg = packageName.trim().toLowerCase();
+    if (isPermanentBlockedPackage(pkg)) return;
     if (_blockedPackages.contains(pkg)) {
       _blockedPackages.remove(pkg);
       await _save();
@@ -723,6 +766,13 @@ class AppProvider extends ChangeNotifier {
     'onlyfans.com', 'brazzers.com', 'bangbros.com',
     'chaturbate.com', 'stripchat.com', 'livejasmin.com',
     'hentaihaven.xxx', 'hanime.tv', 'nhentai.net',
+    // TeraBox & mirror / redirection domains
+    'terabox.com', 'teraboxapp.com', 'terabox.app', 'terabox.fun',
+    'teraboxlink.com', 'teraboxurl.com', 'teraboxshare.com',
+    'terasharelink.com', 'terafileshare.com', '1024tera.com',
+    '1024terabox.com', 'nephobox.com', 'freeterabox.com',
+    '4funbox.com', 'mirrobox.com', 'momerybox.com',
+    'tibibox.com', 'dubox.com', 'gibbig.com',
     // The full list (11,000+ sites) is loaded from assets/listofsitetoblock.md
   ];
   

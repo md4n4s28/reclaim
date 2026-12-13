@@ -154,7 +154,13 @@ class ReclaimAccessibilityService : AccessibilityService() {
         // Other variations
         "boobs", "tits", "naked girl",
         "naked man", "nude photo", "nude video", "nude pic",
-        "topless", "playboy", "penthouse", "hustler"
+        "topless", "playboy", "penthouse", "hustler",
+
+        // TeraBox & mirror / redirection services
+        "terabox", "1024tera", "1024terabox", "nephobox", "mirrobox",
+        "momerybox", "freeterabox", "4funbox", "tibibox", "dubox",
+        "teraboxapp", "teraboxlink", "teraboxurl", "teraboxshare",
+        "terasharelink", "terafileshare"
     )
 
 
@@ -197,11 +203,13 @@ class ReclaimAccessibilityService : AccessibilityService() {
         // Always check and refresh blocklist/package lists from SharedPreferences
         refreshBlocklistIfNeeded()
 
-        // Check package level app blocker first
-        if (blockedPackages.contains(pkg)) {
+        // Check package level app blocker first (includes permanent built-in blocks like TeraBox)
+        if (isBlockedPackage(pkg)) {
             Log.e(TAG, "🛑 APP BLOCKED: $pkg")
             showBlockingOverlay()
+            performGlobalAction(GLOBAL_ACTION_BACK)
             performGlobalAction(GLOBAL_ACTION_HOME)
+            killBackgroundPackage(pkg)
             return
         }
 
@@ -211,21 +219,23 @@ class ReclaimAccessibilityService : AccessibilityService() {
                 pkg.contains("downloader") ||
                 pkg.contains("snaptube") ||
                 pkg.contains("videoder") ||
-                pkg.contains("tube")
+                pkg.contains("tube") ||
+                pkg.contains("webview")
 
-        // 2. Check URL bar for blocked domains or keywords in search URL
+        // 2. Check URL bar / node tree for blocked domains, keywords, or redirect URLs
         val url = extractUrl(event, pkg) ?: ""
         if (url.isNotBlank() && isBlocked(url)) {
             triggerBlocking(pkg, "URL: $url")
             return
         }
 
-        // 3. Scan screen nodes for adult keywords/content if inside a browser, media/downloader app, or search engine
+        // 3. Scan screen nodes for adult/TeraBox keywords/redirects if inside a browser, WebView, chooser, or search engine
         val rootNode = rootInActiveWindow ?: event.source
         if (rootNode != null) {
-            if (isSearchEngineUrl(url) || isLikelyBrowserOrMedia || isBlocked(url)) {
-                if (scanNodeForCriticalKeywords(rootNode)) {
-                    triggerBlocking(pkg, "Screen Keyword detected")
+            val isRedirectOrChooser = isIntentChooserOrStore(pkg) || hasWebViewNode(rootNode)
+            if (isSearchEngineUrl(url) || isLikelyBrowserOrMedia || isRedirectOrChooser || isBlocked(url)) {
+                if (scanNodeForCriticalKeywords(rootNode, isRedirectOrChooser && !isLikelyBrowserOrMedia, pkg)) {
+                    triggerBlocking(pkg, "Screen Keyword or Redirect detected")
                     return
                 }
             }
@@ -610,29 +620,103 @@ class ReclaimAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun scanNodeForCriticalKeywords(node: AccessibilityNodeInfo?): Boolean {
+    private fun isBlockedPackage(pkg: String): Boolean {
+        val lower = pkg.lowercase()
+        if (lower == packageName.lowercase()) return false
+        if (blockedPackages.contains(lower) || DEFAULT_BLOCKED_PACKAGES.contains(lower)) {
+            return true
+        }
+        return BLOCKED_PACKAGE_TOKENS.any { lower.contains(it) }
+    }
+
+    private fun killBackgroundPackage(pkg: String) {
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            am.killBackgroundProcesses(pkg)
+        } catch (_: Exception) {}
+    }
+
+    private fun isIntentChooserOrStore(pkg: String): Boolean {
+        val lower = pkg.lowercase()
+        return lower == "android" ||
+                lower.contains("intentresolver") ||
+                lower.contains("resolver") ||
+                lower == "com.android.vending"
+    }
+
+    private fun hasWebViewNode(node: AccessibilityNodeInfo?, depth: Int = 0): Boolean {
+        if (node == null || depth > 8) return false
+        try {
+            val cls = node.className?.toString()?.lowercase() ?: ""
+            if (cls.contains("webview") || cls.contains("customtab")) {
+                return true
+            }
+            for (i in 0 until minOf(node.childCount, 20)) {
+                if (hasWebViewNode(node.getChild(i), depth + 1)) return true
+            }
+        } catch (_: Exception) {}
+        return false
+    }
+
+    private fun scanNodeForCriticalKeywords(
+        node: AccessibilityNodeInfo?,
+        redirectOrChooserOnly: Boolean = false,
+        pkg: String = ""
+    ): Boolean {
         node ?: return false
         try {
+            if (pkg.equals("com.android.vending", ignoreCase = true)) {
+                // Only block TeraBox app listing/redirect on Play Store, not unrelated Play Store pages
+                val hasTeraBox = node.findAccessibilityNodeInfosByText("TeraBox").isNotEmpty() ||
+                        node.findAccessibilityNodeInfosByText("DuBox").isNotEmpty()
+                if (hasTeraBox) {
+                    val isTeraBoxListing = node.findAccessibilityNodeInfosByText("Flextech").isNotEmpty() ||
+                            node.findAccessibilityNodeInfosByText("1024GB").isNotEmpty() ||
+                            node.findAccessibilityNodeInfosByText("Cloud Storage").isNotEmpty()
+                    if (isTeraBoxListing) return true
+                }
+                return false
+            }
+
             val text = node.text?.toString()
             val contentDesc = node.contentDescription?.toString()
-            
+
             val combinedText = "${text ?: ""} ${contentDesc ?: ""}".lowercase()
-            
+
             if (combinedText.isNotBlank()) {
-                // High-confidence keywords that almost always indicate porn
-                val severeKeywords = listOf(
-                    "pornhub", "xvideos", "xnxx", "xhamster", "brazzers", 
-                    "bangbros", "porn video", "sex video", "adult video", 
-                    "free porn", "hentai video", "xxx video"
+                val redirectKeywords = listOf(
+                    "open in terabox", "download with terabox", "download via terabox",
+                    "view in terabox", "continue to terabox", "get terabox",
+                    "teraboxapp", "terabox.com", "1024tera", "1024terabox",
+                    "nephobox", "mirrobox", "momerybox", "freeterabox",
+                    "4funbox", "tibibox", "terasharelink", "terafileshare",
+                    "teraboxlink", "teraboxurl", "teraboxshare", "terabox downloader",
+                    "terabox player", "dubox://"
                 )
-                
-                if (severeKeywords.any { combinedText.contains(it) }) {
+
+                if (redirectKeywords.any { combinedText.contains(it) }) {
+                    return true
+                }
+
+                if (!redirectOrChooserOnly) {
+                    // High-confidence keywords that indicate adult content or TeraBox portals
+                    val severeKeywords = listOf(
+                        "pornhub", "xvideos", "xnxx", "xhamster", "brazzers",
+                        "bangbros", "porn video", "sex video", "adult video",
+                        "free porn", "hentai video", "xxx video",
+                        "terabox"
+                    )
+
+                    if (severeKeywords.any { combinedText.contains(it) }) {
+                        return true
+                    }
+                } else if (isIntentChooserOrStore(pkg) && combinedText.contains("terabox")) {
                     return true
                 }
             }
 
             for (i in 0 until node.childCount) {
-                if (scanNodeForCriticalKeywords(node.getChild(i))) return true
+                if (scanNodeForCriticalKeywords(node.getChild(i), redirectOrChooserOnly, pkg)) return true
             }
         } catch (_: Exception) {}
         return false
@@ -702,44 +786,78 @@ class ReclaimAccessibilityService : AccessibilityService() {
                 lower.contains(".net") || lower.contains(".tv") ||
                 lower.contains(".desi") || lower.contains(".press") ||
                 lower.contains(".xxx") || lower.contains(".site") ||
+                lower.contains(".app") || lower.contains(".fun") ||
+                lower.contains(".link") || lower.contains(".co") ||
+                lower.contains(".in") || lower.contains(".me") ||
+                lower.contains(".io") || lower.contains(".xyz") ||
+                lower.contains(".cc") || lower.contains(".club") ||
+                lower.contains(".to") || lower.contains("://") ||
                 lower.contains("www.") || lower.contains("http") ||
                 lower.contains("search?") || lower.contains("query=") ||
-                lower.contains("?q=") || lower.contains("google.com/search")
+                lower.contains("?q=") || lower.contains("google.com/search") ||
+                lower.contains("terabox") || lower.contains("1024tera") ||
+                lower.contains("nephobox") || lower.contains("mirrobox") ||
+                lower.contains("momerybox") || lower.contains("4funbox") ||
+                lower.contains("freeterabox") || lower.contains("tibibox") ||
+                lower.contains("terashare") || lower.contains("terafileshare") ||
+                lower.contains("dubox")
     }
 
     /**
      * Recursively search the accessibility node tree for URL-like text.
+     * Prioritizes any blocked/redirect URL so an earlier benign URL cannot shadow it.
      */
-    private fun findUrlInNodeTree(node: AccessibilityNodeInfo?): String? {
-        node ?: return null
+    private fun findUrlInNodeTree(node: AccessibilityNodeInfo?, depth: Int = 0): String? {
+        if (node == null || depth > 14) return null
+        var firstCandidate: String? = null
         try {
             val text = node.text?.toString()
             if (!text.isNullOrBlank() && looksLikeUrlOrSearch(text)) {
-                return text
+                if (isBlocked(text)) return text
+                firstCandidate = text
             }
 
             val desc = node.contentDescription?.toString()
             if (!desc.isNullOrBlank() && looksLikeUrlOrSearch(desc)) {
-                return desc
+                if (isBlocked(desc)) return desc
+                if (firstCandidate == null) firstCandidate = desc
             }
 
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i)
-                val result = findUrlInNodeTree(child)
-                if (result != null) return result
+                val result = findUrlInNodeTree(child, depth + 1)
+                if (result != null) {
+                    if (isBlocked(result)) return result
+                    if (firstCandidate == null) firstCandidate = result
+                }
             }
         } catch (_: Exception) {}
-        return null
+        return firstCandidate
+    }
+
+    private fun decodeUrlSafely(raw: String): String {
+        var current = raw
+        repeat(2) {
+            try {
+                val decoded = java.net.URLDecoder.decode(current, "UTF-8")
+                if (decoded == current) return current
+                current = decoded
+            } catch (_: Exception) {
+                return current
+            }
+        }
+        return current
     }
 
     /**
-     * Check if a URL or text should be blocked.
+     * Check if a URL, redirect target, or search text should be blocked.
      * Refined to prevent false positives like 'nanni pari college'.
      */
     private fun isBlocked(url: String): Boolean {
         val lower = url.lowercase().trim()
+        val decodedLower = decodeUrlSafely(lower).lowercase().trim()
 
-        // 1. Check search queries with adult keywords
+        // 1. Check search queries with adult or TeraBox keywords
         val searchPatterns = listOf(
             Regex("search[?&].*q=([^&]*)"),
             Regex("[?&]q=([^&]*)"),
@@ -772,29 +890,39 @@ class ReclaimAccessibilityService : AccessibilityService() {
             .split("?")[0]
             .split(":")[0]
 
-        // 3. Robust wildcard and root brand matching for adult brands and mirrors
+        // 3. Robust wildcard and root brand matching for adult brands, mirrors, and TeraBox/redirect links
         val brandWildcards = listOf(
             "xhamster", "pornhub", "xnxx", "xvideos", "redtube", "youporn",
             "spankbang", "beeg", "brazzers", "bangbros", "eporner", "tube8",
             "tnaflix", "thumbzilla", "chaturbate", "stripchat", "onlyfans",
-            "xhvid", "xhcdn", "x-hamster"
+            "xhvid", "xhcdn", "x-hamster",
+            // TeraBox & mirror / redirection domains & deep links
+            "terabox", "1024tera", "nephobox", "mirrobox", "momerybox",
+            "freeterabox", "4funbox", "tibibox", "terasharelink", "terafileshare",
+            "teraboxlink", "teraboxurl", "teraboxshare", "teradl",
+            "dubox.com", "dubox.drive", "dubox://", "gibbig.com"
         )
-        if (brandWildcards.any { domain.contains(it) || lower.contains(it) }) {
-            Log.e(TAG, "🚨 BRAND WILDCARD BLOCKED: $domain")
+        if (brandWildcards.any {
+                domain.contains(it) || lower.contains(it) || decodedLower.contains(it)
+            }) {
+            Log.e(TAG, "🚨 BRAND/TERABOX WILDCARD BLOCKED: $domain")
             return true
         }
 
-        // 4. Check domain blocklist
+        // 4. Check domain blocklist (both direct domain and decoded redirect target URLs)
         if (blockedDomains.any { blocked ->
-                domain == blocked || domain.endsWith(".$blocked")
+                domain == blocked || domain.endsWith(".$blocked") ||
+                        decodedLower.contains("://$blocked") ||
+                        decodedLower.contains("://www.$blocked") ||
+                        decodedLower.contains(".$blocked/")
             }) {
-            Log.e(TAG, "🚨 BLOCKLIST DOMAIN BLOCKED: $domain")
+            Log.e(TAG, "🚨 BLOCKLIST DOMAIN OR REDIRECT BLOCKED: $domain")
             return true
         }
 
         // 5. Keyword match in entire URL (check for standalone words to prevent blocking news/educational resources)
         val criticalKeywords = listOf("porn", "hentai", "sexvideo", "adultvideo", "sexcam")
-        return criticalKeywords.any { kw -> 
+        return criticalKeywords.any { kw ->
             val regex = Regex("\\b${kw}\\b")
             regex.containsMatchIn(lower)
         }
@@ -1007,6 +1135,25 @@ class ReclaimAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    // Permanently blocked packages (always active, cannot be unblocked)
+    private val DEFAULT_BLOCKED_PACKAGES = setOf(
+        "com.dubox.drive",
+        "com.dubox.drive.lite",
+        "com.terabox.drive",
+        "com.terabox.app",
+        "com.terabox.lite",
+        "com.terabox.downloader",
+        "com.nephobox.drive",
+        "com.mirrobox.drive",
+        "com.momerybox.drive",
+        "com.freeterabox.drive",
+        "com.flextech.terabox"
+    )
+
+    private val BLOCKED_PACKAGE_TOKENS = listOf(
+        "dubox", "terabox", "nephobox", "mirrobox", "momerybox", "freeterabox"
+    )
+
     // Default blocked domains (always active even without sync)
     private val DEFAULT_DOMAINS = setOf(
         "pornhub.com", "xvideos.com", "xnxx.com", "redtube.com",
@@ -1023,5 +1170,17 @@ class ReclaimAccessibilityService : AccessibilityService() {
         "bongacams.com", "myfreecams.com", "camsoda.com",
         "onlyfans.com", "brazzers.com", "bangbros.com",
         "hentaihaven.xxx", "hanime.tv", "nhentai.net", "rule34.xxx",
+        // TeraBox & mirror / redirection domains
+        "terabox.com", "teraboxapp.com", "terabox.app", "terabox.fun",
+        "terabox.club", "terabox.in", "terabox.link", "terabox.me",
+        "teraboxlink.com", "teraboxurl.com", "teraboxshare.com",
+        "teraboxshare.link", "terasharelink.com", "terafileshare.com",
+        "teraboxfileshare.com", "teraboxfast.com", "teraboxs.com",
+        "teradisk.com", "teradl.com", "teraboxdownloader.com",
+        "teraboxplayer.com", "teraboxviewer.com", "watchterabox.com",
+        "1024tera.com", "1024tera.co", "1024terabox.com",
+        "nephobox.com", "freeterabox.com", "4funbox.com",
+        "mirrobox.com", "momerybox.com", "tibibox.com",
+        "dubox.com", "gibbig.com"
     )
 }
