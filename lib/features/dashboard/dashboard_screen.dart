@@ -4,6 +4,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme.dart';
 import '../../core/app_provider.dart';
+import '../../core/protection_service.dart';
 import '../../core/bottom_nav.dart';
 import 'widgets/streak_timer.dart';
 import 'widgets/mood_tracker.dart';
@@ -33,7 +34,14 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       context.read<AppProvider>().refreshProtectionStatus();
+      _checkPendingWidgetRoute();
     }
+  }
+
+  Future<void> _checkPendingWidgetRoute() async {
+    final route = await ProtectionService.consumeInitialRoute();
+    if (!mounted || route == null || route.isEmpty || route == '/dashboard') return;
+    Navigator.pushNamed(context, route);
   }
 
   Future<void> _refresh() async {
@@ -60,6 +68,10 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
                       const SizedBox(height: 4),
+                      if (!provider.isAccessibilityEnabled) ...[
+                        _AccessibilityRecoveryBanner(provider: provider),
+                        const SizedBox(height: 14),
+                      ],
                       // 1. Hero Circular Streak Timer Card
                       const StreakTimerHero(),
                       const SizedBox(height: 14),
@@ -535,6 +547,75 @@ class _BentoCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AccessibilityRecoveryBanner extends StatelessWidget {
+  final AppProvider provider;
+  const _AccessibilityRecoveryBanner({required this.provider});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.danger.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.danger.withOpacity(0.45)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: AppColors.danger.withOpacity(0.18),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.gpp_bad_rounded, color: AppColors.danger, size: 20),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Accessibility Shield Paused',
+                  style: TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Tap Enable to jump straight to Reclaim in Accessibility settings.',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                    height: 1.3,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            onPressed: () {
+              HapticFeedback.mediumImpact();
+              provider.openAccessibilitySettings();
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('Enable', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+          ),
+        ],
       ),
     );
   }

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v3.0.0-emerald?style=for-the-badge&logo=android" alt="Version 3.0.0" />
+  <img src="https://img.shields.io/badge/Version-v3.1.0-emerald?style=for-the-badge&logo=android" alt="Version 3.1.0" />
   <img src="https://img.shields.io/badge/Platform-Android_%26_Windows-blue?style=for-the-badge" alt="Android and Windows" />
   <img src="https://img.shields.io/badge/Flutter-3.x-blue?style=for-the-badge&logo=flutter" alt="Flutter" />
   <img src="https://img.shields.io/badge/Contributions-Open_to_All-brightgreen?style=for-the-badge&logo=github" alt="Contributions Open to All" />

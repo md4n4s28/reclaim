@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wk_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <!-- Top Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/wk_streak_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_card_inner"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="3dp"
+            android:paddingBottom="3dp"
+            android:text="0D STREAK"
+            android:textColor="#F97316"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/wk_stats_right"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:text="Saved 0m · 0 Won"
+            android:textColor="#94A3B8"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
+
+    <!-- 7-Day Consistency Dots -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal"
+        android:gravity="center">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/wk_day_lbl_0"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="M"
+                android:textColor="#64748B"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/wk_day_dot_0"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginTop="5dp"
+                android:src="@drawable/widget_dot_clean"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/wk_day_lbl_1"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="T"
+                android:textColor="#64748B"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/wk_day_dot_1"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginTop="5dp"
+                android:src="@drawable/widget_dot_clean"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/wk_day_lbl_2"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="W"
+                android:textColor="#64748B"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/wk_day_dot_2"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginTop="5dp"
+                android:src="@drawable/widget_dot_clean"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/wk_day_lbl_3"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="T"
+                android:textColor="#64748B"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/wk_day_dot_3"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginTop="5dp"
+                android:src="@drawable/widget_dot_clean"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/wk_day_lbl_4"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="F"
+                android:textColor="#64748B"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/wk_day_dot_4"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginTop="5dp"
+                android:src="@drawable/widget_dot_clean"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/wk_day_lbl_5"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="S"
+                android:textColor="#64748B"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/wk_day_dot_5"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginTop="5dp"
+                android:src="@drawable/widget_dot_clean"
+                android:contentDescription="@null" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/wk_day_lbl_6"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="S"
+                android:textColor="#F8FAFC"
+                android:textSize="9.5sp"
+                android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/wk_day_dot_6"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginTop="5dp"
+                android:src="@drawable/widget_dot_clean"
+                android:contentDescription="@null" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/wk_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="5dp"
+        android:max="100"
+        android:progress="0"
+        android:progressDrawable="@drawable/widget_progress_drawable" />
+
+    <TextView
+        android:id="@+id/wk_quote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:text="Strength through consistency."
+        android:textColor="#64748B"
+        android:textSize="9.5sp"
+        android:gravity="center"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+</LinearLayout>

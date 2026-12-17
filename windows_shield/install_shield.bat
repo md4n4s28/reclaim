@@ -14,7 +14,7 @@ if %errorLevel% neq 0 (
 
 cls
 echo ======================================================================
-echo             RECLAIM DESKTOP SHIELD v3.0.0 - INSTALLER
+echo             RECLAIM DESKTOP SHIELD v3.1.0 - INSTALLER
 echo       Client-Side Anti-Relapse & Web Filtering Engine for Windows
 echo ======================================================================
 echo.

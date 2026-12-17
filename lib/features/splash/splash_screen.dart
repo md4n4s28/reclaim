@@ -3,6 +3,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme.dart';
 import '../../core/app_provider.dart';
+import '../../core/protection_service.dart';
 import '../../core/theme_provider.dart';
 import 'pin_lock_screen.dart';
 
@@ -34,7 +35,10 @@ class _SplashScreenState extends State<SplashScreen> {
     await Future.delayed(const Duration(milliseconds: 1000));
     if (mounted) {
       final provider = context.read<AppProvider>();
+      final widgetRoute = await ProtectionService.consumeInitialRoute();
+      if (!mounted) return;
       if (provider.hasCompletedOnboarding) {
+        final targetRoute = (widgetRoute != null && widgetRoute.isNotEmpty) ? widgetRoute : '/dashboard';
         if (provider.hasPin) {
           final navigator = Navigator.of(context);
           navigator.pushReplacement(
@@ -42,12 +46,18 @@ class _SplashScreenState extends State<SplashScreen> {
               builder: (_) => PinLockScreen(
                 onUnlocked: () {
                   navigator.pushReplacementNamed('/dashboard');
+                  if (targetRoute != '/dashboard') {
+                    navigator.pushNamed(targetRoute);
+                  }
                 },
               ),
             ),
           );
         } else {
           Navigator.pushReplacementNamed(context, '/dashboard');
+          if (targetRoute != '/dashboard') {
+            Navigator.pushNamed(context, targetRoute);
+          }
         }
       } else {
         Navigator.pushReplacementNamed(context, '/onboarding');

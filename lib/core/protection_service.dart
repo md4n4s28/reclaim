@@ -122,6 +122,26 @@ class ProtectionService {
     }
   }
 
+  /// Attempts automatic Accessibility restore if WRITE_SECURE_SETTINGS was granted via ADB.
+  static Future<bool> tryAutoRestoreAccessibility() async {
+    try {
+      final result = await _protectionChannel.invokeMethod<bool>('tryAutoRestoreAccessibility');
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// Checks whether WRITE_SECURE_SETTINGS permission is granted for silent auto-restore.
+  static Future<bool> hasAutoRestorePermission() async {
+    try {
+      final result = await _protectionChannel.invokeMethod<bool>('hasAutoRestorePermission');
+      return result ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
   /// Opens the device accessibility settings so the user can enable the service.
   static Future<void> openAccessibilitySettings() async {
     try {
@@ -157,10 +177,38 @@ class ProtectionService {
     }
   }
 
-  /// Triggers an immediate refresh of the Android home screen widget.
-  static Future<void> updateWidget() async {
+  /// Consumes a pending route sent by an Android Home Screen Widget tap.
+  static Future<String?> consumeInitialRoute() async {
     try {
-      await _protectionChannel.invokeMethod('updateWidget');
+      return await _protectionChannel.invokeMethod<String>('consumeInitialRoute');
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Triggers an immediate sync & refresh of all Android home screen widgets.
+  static Future<void> updateWidget({
+    DateTime? streakStartTime,
+    DateTime? installDate,
+    List<DateTime> relapses = const [],
+    int urgesResisted = 0,
+    int blockedAttemptsToday = 0,
+    int focusTimeSavedMinutes = 0,
+  }) async {
+    try {
+      final relapseDayKeys = relapses
+          .map((d) =>
+              '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}')
+          .toSet()
+          .toList();
+      await _protectionChannel.invokeMethod('updateWidget', {
+        'streakStartMs': streakStartTime?.millisecondsSinceEpoch ?? 0,
+        'installMs': installDate?.millisecondsSinceEpoch ?? 0,
+        'relapseDays': relapseDayKeys,
+        'urges': urgesResisted,
+        'blockedToday': blockedAttemptsToday,
+        'focusSavedMinutes': focusTimeSavedMinutes,
+      });
     } catch (e) {
       // Silently ignore if widget is not installed
     }

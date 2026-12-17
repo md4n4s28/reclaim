@@ -454,7 +454,7 @@ class SettingsScreen extends StatelessWidget {
                   icon: Icons.info_outline_rounded,
                   iconColor: AppColors.textMuted,
                   title: 'Reclaim Version',
-                  subtitle: 'v3.0.0 (Native Zero-Latency Engine)',
+                  subtitle: 'v3.1.0 (Native Zero-Latency Engine)',
                   onTap: null,
                 ),
               ],

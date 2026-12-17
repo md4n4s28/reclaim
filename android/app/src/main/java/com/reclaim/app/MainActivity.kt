@@ -13,7 +13,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.provider.Settings
-import android.text.TextUtils
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -28,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private val ADMIN_REQUEST_CODE = 101
 
     private var adminResult: MethodChannel.Result? = null
+    private var pendingWidgetRoute: String? = null
 
     companion object {
         const val TAG = "ReclaimMain"
@@ -35,11 +35,29 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        captureWidgetRoute(intent)
         MotivationReceiver.scheduleMotivationAlarms(this)
+        AccessibilityAutoRestore.ensureEnabledIfPermitted(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureWidgetRoute(intent)
+    }
+
+    private fun captureWidgetRoute(intent: Intent?) {
+        val route = intent?.getStringExtra("widget_route")
+        if (!route.isNullOrBlank()) {
+            pendingWidgetRoute = route
+            intent.removeExtra("widget_route")
+        }
     }
     
     override fun onResume() {
         super.onResume()
+        // Auto-restore Accessibility immediately if WRITE_SECURE_SETTINGS was granted once via ADB
+        AccessibilityAutoRestore.ensureEnabledIfPermitted(this)
         // Ensure any floating accessibility overlays are removed when Reclaim comes to foreground
         ReclaimAccessibilityService.instance?.dismissAllOverlays()
         // Update home screen widget whenever user returns to the app
@@ -112,16 +130,27 @@ class MainActivity : FlutterActivity() {
                 "isAccessibilityEnabled" -> {
                     result.success(isAccessibilityServiceEnabled())
                 }
+                "tryAutoRestoreAccessibility" -> {
+                    result.success(AccessibilityAutoRestore.ensureEnabledIfPermitted(this))
+                }
+                "hasAutoRestorePermission" -> {
+                    result.success(AccessibilityAutoRestore.hasWriteSecureSettings(this))
+                }
                 "openAccessibilitySettings" -> {
                     try {
-                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(intent)
+                        startActivity(AccessibilityAutoRestore.buildHighlightedAccessibilityIntent(this))
                         result.success(true)
                     } catch (e: Exception) {
-                        Log.e(TAG, "Error opening accessibility settings", e)
-                        result.success(false)
+                        try {
+                            val fallback = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(fallback)
+                            result.success(true)
+                        } catch (e2: Exception) {
+                            Log.e(TAG, "Error opening accessibility settings", e2)
+                            result.success(false)
+                        }
                     }
                 }
                 "getInstalledApps" -> {
@@ -181,8 +210,33 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "updateWidget" -> {
-                    ReclaimStreakWidget.updateAllWidgets(this)
+                    try {
+                        val streakStartMs = (call.argument<Number>("streakStartMs"))?.toLong() ?: 0L
+                        val installMs = (call.argument<Number>("installMs"))?.toLong() ?: 0L
+                        @Suppress("UNCHECKED_CAST")
+                        val relapseDays = call.argument<List<String>>("relapseDays")?.toSet() ?: emptySet()
+                        val urges = call.argument<Int>("urges") ?: 0
+                        val blockedToday = call.argument<Int>("blockedToday") ?: 0
+                        val focusSavedMinutes = call.argument<Int>("focusSavedMinutes") ?: 0
+                        if (streakStartMs > 0L || installMs > 0L) {
+                            WidgetDataHelper.saveWidgetCache(
+                                this,
+                                streakStartMs,
+                                installMs,
+                                relapseDays,
+                                urges,
+                                blockedToday,
+                                focusSavedMinutes
+                            )
+                        }
+                    } catch (_: Exception) {}
+                    WidgetDataHelper.updateAllReclaimWidgets(this)
                     result.success(true)
+                }
+                "consumeInitialRoute" -> {
+                    val route = pendingWidgetRoute
+                    pendingWidgetRoute = null
+                    result.success(route)
                 }
                 else -> result.notImplemented()
             }
@@ -256,30 +310,7 @@ class MainActivity : FlutterActivity() {
      * Check if our accessibility service is enabled.
      */
     private fun isAccessibilityServiceEnabled(): Boolean {
-        try {
-            val serviceId = "$packageName/${ReclaimAccessibilityService::class.java.canonicalName}"
-            val serviceIdShort = "$packageName/.ReclaimAccessibilityService"
-
-            val enabledServices = Settings.Secure.getString(
-                contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            ) ?: return false
-
-            val colonSplitter = TextUtils.SimpleStringSplitter(':')
-            colonSplitter.setString(enabledServices)
-
-            while (colonSplitter.hasNext()) {
-                val service = colonSplitter.next()
-                if (service.equals(serviceId, ignoreCase = true) ||
-                    service.equals(serviceIdShort, ignoreCase = true)
-                ) {
-                    return true
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error checking accessibility service", e)
-        }
-        return false
+        return AccessibilityAutoRestore.isAccessibilityEnabled(this)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

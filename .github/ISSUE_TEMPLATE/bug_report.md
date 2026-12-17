@@ -11,7 +11,7 @@ assignees: ''
 - [ ] Windows Desktop Shield
 
 ## Environment Details
-- **App / Shield Version:** (e.g. v3.0.0)
+- **App / Shield Version:** (e.g. v3.1.0)
 - **OS / Device:** (e.g. Android 14 / Pixel 7, or Windows 11 23H2)
 - **Affected Browser / App (if applicable):** (e.g. Chrome, Telegram, Edge)
 

@@ -6,6 +6,7 @@
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -101,13 +102,14 @@
             </intent-filter>
         </receiver>
 
-        <!-- Boot Receiver — auto-start VPN on device reboot -->
+        <!-- Boot & Package Replace Receiver — restores Accessibility if permitted or notifies user -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true"
             android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -134,6 +136,48 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_streak_info" />
+        </receiver>
+
+        <!-- Reclaim 4x2 Focus Command Center Widget -->
+        <receiver
+            android:name=".ReclaimCommandWidget"
+            android:exported="true"
+            android:label="Focus Command Center">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.reclaim.app.ACTION_UPDATE_STREAK" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_command_info" />
+        </receiver>
+
+        <!-- Reclaim 3x1 Shield & SOS Bar Widget -->
+        <receiver
+            android:name=".ReclaimShieldBarWidget"
+            android:exported="true"
+            android:label="Shield &amp; Quick SOS">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.reclaim.app.ACTION_UPDATE_STREAK" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_shield_bar_info" />
+        </receiver>
+
+        <!-- Reclaim 4x2 Weekly Momentum Widget -->
+        <receiver
+            android:name=".ReclaimWeeklyWidget"
+            android:exported="true"
+            android:label="Weekly Momentum">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.reclaim.app.ACTION_UPDATE_STREAK" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_weekly_info" />
         </receiver>
 
         <!-- Flutter metadata -->

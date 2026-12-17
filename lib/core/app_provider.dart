@@ -70,6 +70,7 @@ class AppProvider extends ChangeNotifier {
   // ── New protection-status fields ──
   bool _isAccessibilityEnabled = false;
   bool _isAdminActive = false;
+  bool _hasAutoRestorePermission = false;
 
   // ── Advanced Stats ──
   int _longestStreak = 0;
@@ -158,6 +159,7 @@ class AppProvider extends ChangeNotifier {
   // ── New getters ──
   bool get isAccessibilityEnabled => _isAccessibilityEnabled;
   bool get isAdminActive => _isAdminActive;
+  bool get hasAutoRestorePermission => _hasAutoRestorePermission;
 
   // ── Block Tab Getters ──
   Map<String, bool> get categoryToggles => Map.unmodifiable(_categoryToggles);
@@ -327,11 +329,27 @@ class AppProvider extends ChangeNotifier {
 
     debugPrint("AppProvider: Loaded. Onboarding completed: $_hasCompletedOnboarding");
 
-    // ── Read current protection statuses ──
+    // ── Read current protection statuses (auto-restore if WRITE_SECURE_SETTINGS granted) ──
+    _hasAutoRestorePermission = await ProtectionService.hasAutoRestorePermission();
     _isAccessibilityEnabled = await ProtectionService.isAccessibilityEnabled();
+    if (_hasCompletedOnboarding && !_isAccessibilityEnabled) {
+      _isAccessibilityEnabled = await ProtectionService.tryAutoRestoreAccessibility();
+    }
     _isAdminActive = await AdminService.isAdminActive();
+    await syncHomeWidgets();
 
     notifyListeners();
+  }
+
+  Future<void> syncHomeWidgets() async {
+    await ProtectionService.updateWidget(
+      streakStartTime: _streakStartTime,
+      installDate: _installDate,
+      relapses: _relapses,
+      urgesResisted: _urgesResisted,
+      blockedAttemptsToday: _blockedAttemptsToday,
+      focusTimeSavedMinutes: _focusTimeSavedMinutes,
+    );
   }
 
   Future<void> enableDeviceAdmin() async {
@@ -692,9 +710,14 @@ class AppProvider extends ChangeNotifier {
 
   /// Refreshes accessibility status (call after returning from settings).
   Future<void> refreshProtectionStatus() async {
+    _hasAutoRestorePermission = await ProtectionService.hasAutoRestorePermission();
     _isAccessibilityEnabled = await ProtectionService.isAccessibilityEnabled();
+    if (_hasCompletedOnboarding && !_isAccessibilityEnabled) {
+      _isAccessibilityEnabled = await ProtectionService.tryAutoRestoreAccessibility();
+    }
     _isAdminActive = await AdminService.isAdminActive();
     await refreshUsageStats();
+    await syncHomeWidgets();
     notifyListeners();
   }
 
@@ -752,8 +775,8 @@ class AppProvider extends ChangeNotifier {
     await prefs.setStringList('timed_blocks',
         _timedBlocks.where((t) => !t.isExpired).map((t) => jsonEncode(t.toJson())).toList());
 
-    // ── Update Android Home Screen 2x2 Widget ──
-    ProtectionService.updateWidget();
+    // ── Update Android Home Screen Widgets ──
+    await syncHomeWidgets();
   }
 
   static final List<String> _defaultSites = [

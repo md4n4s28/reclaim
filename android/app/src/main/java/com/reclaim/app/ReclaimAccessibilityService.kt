@@ -49,6 +49,7 @@ class ReclaimAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         initAntiCheatOverlay()
+        WidgetDataHelper.updateAllReclaimWidgets(this)
         Log.d(TAG, "ReclaimAccessibilityService connected")
     }
 
@@ -1461,6 +1462,7 @@ class ReclaimAccessibilityService : AccessibilityService() {
         }
         removeAntiCheatOverlay()
         removeOverlay()
+        WidgetDataHelper.updateAllReclaimWidgets(this)
         super.onDestroy()
     }
 
